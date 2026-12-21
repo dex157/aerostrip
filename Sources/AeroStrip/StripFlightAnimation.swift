@@ -23,22 +23,12 @@ extension MacOSWorkspaceVisualAdapter {
         slotDecorationFadeStarts[key] = start
     }
 
-    private func landingIndex(for stage: String, slot: SlotQuad) -> Int {
-        if let index = layout.slots.firstIndex(where: { $0.key == stage }) { return index }
-        let localY = (slot.rightBottomY + slot.rightTopY) / 2 - layout.panelFrameAppKit.minY
-        return layout.slots.firstIndex { localY > $0.centerY } ?? layout.slots.count
-    }
-
-    func animateStripLanding(_ key: String, landing: LandingSway) {
+    func animateStripLanding(landing: LandingSway) {
         guard CACurrentMediaTime() < landing.start + landing.motion.duration else { return }
-        let landed = landingIndex(for: key, slot: landing.slot)
-        let pendingInsertion = layout.slot(forKey: key) == nil
         for (index, card) in layout.slots.enumerated() {
-            let distance = index - landed + (pendingInsertion && index >= landed ? 1 : 0)
-            let stage = card.key
             let slot = card.geometry.screenQuad
-            guard let layers = slotLayers[stage] else { continue }
-            applyLanding(landing, distance: distance, width: slot.rightX - slot.leftX, to: layers.preview)
+            guard let layers = slotLayers[card.key] else { continue }
+            applyLanding(landing, distance: index, width: slot.rightX - slot.leftX, to: layers.preview)
             layers.mirrorAnimation(forKey: landing.animationKey)
         }
     }

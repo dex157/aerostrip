@@ -1,12 +1,12 @@
 import Foundation
 
 /// A window as AeroSpace reports it.
-struct AeroWindow: Decodable {
+struct AeroWindow: Decodable, Equatable {
     let id: UInt32
     let workspace: String
-    let app: String
+    let layout: String
     let pid: Int32
-    enum CodingKeys: String, CodingKey { case id = "window-id", workspace, app = "app-name", pid = "app-pid" }
+    enum CodingKeys: String, CodingKey { case id = "window-id", workspace, layout = "window-parent-container-layout", pid = "app-pid" }
 }
 
 /// The `aerospace` command-line client.
@@ -28,8 +28,21 @@ enum Aero {
     }
 
     static func windows() -> [AeroWindow]? {
-        run(["list-windows", "--all", "--json", "--format", "%{window-id} %{workspace} %{app-name} %{app-pid}"])
+        run(["list-windows", "--all", "--json", "--format", "%{window-id} %{workspace} %{window-parent-container-layout} %{app-pid}"])
             .flatMap { try? JSONDecoder().decode([AeroWindow].self, from: $0) }
+    }
+
+    // AeroSpace 0.22 doesn't expose accordion-padding through config --get.
+    static func accordionPadding() -> CGFloat {
+        guard let path = run(["config", "--config-path"]).flatMap({ String(data: $0, encoding: .utf8) }),
+              let text = try? String(contentsOfFile: path.trimmingCharacters(in: .whitespacesAndNewlines), encoding: .utf8)
+        else { return 30 }
+        for line in text.split(whereSeparator: \.isNewline) {
+            let pair = line.prefix { $0 != "#" }.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if pair.first?.hasPrefix("[") == true { break }
+            if pair.count == 2, pair[0] == "accordion-padding", let value = Int(pair[1]) { return CGFloat(max(0, value)) }
+        }
+        return 30
     }
 
     static func focusedWorkspace() -> String? {
@@ -59,9 +72,10 @@ struct AeroEvent: Decodable {
     let event: String
     let workspace: String?
     let prevWorkspace: String?
+    let windowId: UInt32?
     let mode: String?
     let binding: String?
-    enum CodingKeys: String, CodingKey { case event = "_event", workspace, prevWorkspace, mode, binding }
+    enum CodingKeys: String, CodingKey { case event = "_event", workspace, prevWorkspace, windowId, mode, binding }
 }
 
 /// Keeps `aerospace subscribe` running and delivers its JSON lines on the main queue.
@@ -75,7 +89,7 @@ final class AeroSubscription {
     func start() {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: Aero.executable)
-        process.arguments = ["subscribe", "--no-send-initial", "focused-workspace-changed", "focus-changed", "window-detected", "binding-triggered"]
+        process.arguments = ["subscribe", "focused-workspace-changed", "focus-changed", "window-detected", "binding-triggered"]
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice

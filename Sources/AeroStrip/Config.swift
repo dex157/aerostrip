@@ -88,7 +88,7 @@ struct AeroStripConfig: Equatable {
     damping = 0.5
 
     [snapshots]
-    # How often to refresh snapshots of the focused workspace windows, seconds.
+    # Refresh visible cards every N seconds (minimum 0.5). Set to 0 for capture on entry only.
     interval = 3
 
     """
@@ -154,7 +154,8 @@ struct AeroStripConfig: Equatable {
             case "physics.damping":
                 if let v = number_ { config.damping = min(max(v, 0), 1) } else { warn(number, "damping: a number 0…1") }
             case "snapshots.interval":
-                if let v = number_, v >= 0.5 { config.snapshotInterval = v } else { warn(number, "interval: a number from 0.5") }
+                if let v = number_, v.isFinite, v == 0 || v >= 0.5 { config.snapshotInterval = v }
+                else { warn(number, "interval: 0 or a number from 0.5") }
             default:
                 warn(number, "unknown key \(key)")
             }

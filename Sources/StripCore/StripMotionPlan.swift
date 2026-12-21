@@ -7,20 +7,14 @@ struct StripClearance {
         let end: SIMD4<Double>
         let anchor: CGPoint
 
-        init(_ slot: StripSlotGeometry, old: StripSlotGeometry?, projection: StripProjection, pin: SlotQuad?, left: Int, right: Int) {
+        init(_ slot: StripSlotGeometry, old: StripSlotGeometry?, projection: StripProjection, left: Int, right: Int) {
             func points(_ geometry: StripSlotGeometry, _ transform: StripProjection) -> SIMD4<Double> {
                 let a = transform.apply(geometry.panelQuad[left])
                 let b = transform.apply(geometry.panelQuad[right])
                 let dy = slot.centerY - geometry.centerY
                 return SIMD4(a.x, a.y + dy, b.x, b.y + dy)
             }
-            if let pin {
-                let corners = StripSlotShift.pinnedCorners(pin, in: slot)
-                let a = corners[left], b = corners[right]
-                start = SIMD4(a.x, a.y, b.x, b.y)
-            } else {
-                start = points(old ?? slot, projection)
-            }
+            start = points(old ?? slot, projection)
             end = points(slot, .identity)
             anchor = CGPoint(x: slot.panelQuad[1].x, y: (slot.panelQuad[1].y + slot.panelQuad[2].y) / 2)
         }
@@ -37,30 +31,17 @@ struct StripClearance {
         }
     }
 
-    private let edges: (bottom: Edge, top: Edge)?
-    var hasGeometry: Bool { edges != nil }
+    private let edges: (bottom: Edge, top: Edge)
     private let dropSkew: SIMD4<Double>
-    private let previewOffset: Double
-    let timeToContact: TimeInterval
 
     init(above: StripSlotGeometry, below: StripSlotGeometry,
          oldAbove: StripSlotGeometry?, oldBelow: StripSlotGeometry?,
-         aboveProjection: StripProjection = .identity, belowProjection: StripProjection = .identity,
-         abovePin: SlotQuad? = nil, belowPin: SlotQuad? = nil, timeToContact: TimeInterval = 0) {
-        self.timeToContact = timeToContact
-        edges = (Edge(above, old: oldAbove, projection: aboveProjection, pin: abovePin, left: 0, right: 1),
-                 Edge(below, old: oldBelow, projection: belowProjection, pin: belowPin, left: 3, right: 2))
+         aboveProjection: StripProjection = .identity, belowProjection: StripProjection = .identity) {
+        edges = (Edge(above, old: oldAbove, projection: aboveProjection, left: 0, right: 1),
+                 Edge(below, old: oldBelow, projection: belowProjection, left: 3, right: 2))
         // StripSlotShift shears only the far edge of the incoming card.
         let skew = -above.centerConvergence
         dropSkew = above.screenQuad.onLeft ? SIMD4(0, 0, 0, skew) : SIMD4(0, skew, 0, 0)
-        previewOffset = 0
-    }
-
-    init(touchingAt offset: Double) {
-        timeToContact = 0
-        edges = nil
-        dropSkew = .zero
-        previewOffset = max(0, offset)
     }
 
     func minimum(at remaining: Double, dropOffset: Double? = nil) -> Double {
@@ -79,7 +60,6 @@ struct StripClearance {
     }
 
     private func separations(at remaining: Double, dropOffset: Double?) -> SIMD2<Double> {
-        guard let edges else { return SIMD2(repeating: max(0, previewOffset * remaining)) }
         // Width changes with rank. Interpolate the corners before measuring
         // the gap, since the common span and both slopes change in flight.
         let bottom = dropOffset.map { edges.bottom.end + dropSkew * $0 } ?? edges.bottom.points(at: remaining)
@@ -88,7 +68,6 @@ struct StripClearance {
     }
 
     func projections(for landing: StripLandingMotion, distance: Int, scale: Double) -> [StripProjection] {
-        guard let edges else { return [] }
         let edge = distance == 0 ? edges.bottom.end : edges.top.end
         return landing.angles(atDistance: distance).map {
             landing.projection(angle: $0, width: edge.z - edge.x, sizeScale: scale)
@@ -96,7 +75,6 @@ struct StripClearance {
     }
 
     func minimum(at remaining: Double, first: Bool, above: StripProjection, below: StripProjection) -> Double {
-        guard let edges else { return 0 }
         // The wrapper rotates about the resting right edge after the rank
         // projection. Its vertical translation is applied last.
         let bottom = edges.bottom.swaying(at: first ? 0 : remaining, projection: above)
@@ -121,12 +99,11 @@ struct StripClearance {
 struct StripSprings: Equatable, Sendable {
     static let step = 1.0 / 120
     private(set) var tracks: [[Double]]
-    private let tangents: [[Double]]?
     var duration: TimeInterval { Double((tracks.first?.count ?? 1) - 1) * Self.step }
 
     init(_ physics: MotionPhysics, offsets: [Double], velocities: [Double], tolerance: Double,
          contacts: [StripClearance] = [], shape: SpringPlan? = nil,
-         ceiling: ((Double, Double) -> Double)? = nil, continuing: Bool = false) {
+         ceiling: ((Double, Double) -> Double)? = nil) {
         let omega = sqrt(physics.stiffness / physics.mass) * SpringPlan.Role.cardShift.frequencyScale
         let damping = 2 * physics.dampingRatio * omega
         let stiffness = omega * omega
@@ -138,27 +115,19 @@ struct StripSprings: Equatable, Sendable {
         if !contacts.isEmpty {
             Self.resolveContacts(contacts, remaining: shape == nil ? 0 : 1, x: &x, v: &v, dt: nil)
         }
-        // Each overlapping pair must be separated by the time both copies
-        // land. A later flight elsewhere in the row cannot extend that deadline.
-        let deadline = contacts.indices.compactMap { i -> TimeInterval? in
-            guard offsets[i] - offsets[i + 1] < x[i] - x[i + 1] - 1e-8 else { return nil }
-            return contacts[i].timeToContact
-        }.min() ?? 0
-        let blendFrames = max(0, floor(deadline / Self.step) - 1)
         // A vacated rank changes the intended spacing between real cards.
         // Follow that spacing with the same free spring as the row. Only
         // motion relative to it (carried velocity or impact) strains a link.
         let initial = x
-        var free = contacts.first?.hasGeometry == true ? 1.0 : 0.0
+        var free = contacts.isEmpty ? 0.0 : 1.0
         var freeVelocity = 0.0
         var samples = x.map { [$0] }
-        var rates = continuing ? v.map { [$0] } : []
         // Semi-implicit Euler, two substeps per sample. Even the fastest alternating
         // mode at the stiffest/lightest setting has omega * dt below 0.2.
         let dt = Self.step / 2
         let reshapeUntil = contacts.isEmpty && ceiling == nil ? 0 : shape?.settleTime ?? 0
         for frame in 0..<240 {
-            guard (continuing && frame < 2) || Double(frame) < blendFrames || Double(frame) * Self.step < reshapeUntil ||
+            guard Double(frame) * Self.step < reshapeUntil ||
                     x.indices.contains(where: { hypot(x[$0], v[$0] / omega) > tolerance }) else { break }
             for substep in 1...2 {
                 for i in x.indices {
@@ -184,24 +153,8 @@ struct StripSprings: Equatable, Sendable {
                 }
             }
             for i in x.indices { samples[i].append(x[i]) }
-            for i in rates.indices { rates[i].append(v[i]) }
         }
         for i in x.indices { samples[i][samples[i].count - 1] = 0 }
-        // Two airborne copies can aim at the same virtual slot. Solve the
-        // separated row immediately, but introduce its placement correction
-        // smoothly under the flights. Finish one sample before both land.
-        if deadline > 0 {
-            let span = max(1, blendFrames)
-            for i in samples.indices {
-                let delta = offsets[i] - samples[i][0]
-                for frame in samples[i].indices.dropLast() where Double(frame) < span {
-                    let t = Double(frame) / span
-                    samples[i][frame] += delta * (1 - t * t * (3 - 2 * t))
-                }
-            }
-        }
-        for i in rates.indices { rates[i][rates[i].count - 1] = 0 }
-        tangents = continuing ? rates : nil
         tracks = samples
     }
 
@@ -288,24 +241,14 @@ struct StripSprings: Equatable, Sendable {
         state(index, at: elapsed).position
     }
 
-    fileprivate func state(_ index: Int, at elapsed: TimeInterval, incoming: Bool = false) -> (position: Double, velocity: Double) {
+    fileprivate func state(_ index: Int, at elapsed: TimeInterval) -> (position: Double, velocity: Double) {
         guard tracks.indices.contains(index), elapsed < duration else { return (0, 0) }
         let track = tracks[index]
         let frame = max(0, elapsed) / Self.step
         let i = min(Int(frame), track.count - 2)
         let t = frame - Double(i)
         let delta = track[i + 1] - track[i]
-        guard let rates = tangents?[index] else {
-            // At a keyframe carry the incoming slope of the linear strip animation.
-            let previous = incoming && t < 1e-8 && i > 0 ? i - 1 : i
-            return (track[i] + delta * t, (track[previous + 1] - track[previous]) / Self.step)
-        }
-        // Hermite interpolation preserves the inherited velocity even on a second
-        // edit between solver ticks. Live strip keyframes remain linear.
-        let a = rates[i] * Self.step
-        let b = 3 * delta - 2 * a - rates[i + 1] * Self.step
-        let c = a + rates[i + 1] * Self.step - 2 * delta
-        return (track[i] + t * (a + t * (b + t * c)), (a + t * (2 * b + 3 * t * c)) / Self.step)
+        return (track[i] + delta * t, delta / Self.step)
     }
 }
 
@@ -330,22 +273,18 @@ public struct StripShiftPlan: Equatable, Sendable {
     private let first: Int
 
     init(physics: MotionPhysics, offsets: [CGFloat], dropHeight: CGFloat, reshaping: Bool,
-         contacts: [StripClearance], velocities: [CGFloat]? = nil, swayStrength: CGFloat = 0) {
+         contacts: [StripClearance], velocities: [CGFloat], swayStrength: CGFloat) {
         self.physics = physics
         let falling = dropHeight.isFinite && dropHeight > 0 && !offsets.isEmpty
         first = falling ? 1 : 0
         let x = offsets.dropFirst(first).map { $0.isFinite ? Double($0) : 0 }
         shape = reshaping && !x.isEmpty ? SpringPlan(physics, role: .cardShift, start: 1, target: 0) : nil
-        // The airborne top card is independent until impact. For a preview
-        // without geometry reserve the entire rank change as clearance.
-        var pairs = Array(contacts.dropFirst(first))
-        if contacts.isEmpty && falling && reshaping {
-            pairs = zip(x, x.dropFirst()).map { StripClearance(touchingAt: $0 - $1) }
-        }
-        let speeds = velocities?.dropFirst(first).map { $0.isFinite ? Double($0) : 0 }
+        // The airborne top card is independent until impact.
+        let pairs = Array(contacts.dropFirst(first))
+        let speeds = velocities.dropFirst(first).map { $0.isFinite ? Double($0) : 0 }
         var liveDrop: StripDropInMotion?
         var ceiling: ((Double, Double) -> Double)?
-        if falling, let pair = contacts.first, pair.hasGeometry, let offset = x.first {
+        if falling, let pair = contacts.first, let offset = x.first {
             let height = max(dropHeight, pair.minimumDropHeight(over: offset, remaining: shape == nil ? 0 : 1))
             let fall = StripDropInMotion(physics: physics, height: height)
             liveDrop = fall
@@ -358,7 +297,7 @@ public struct StripShiftPlan: Equatable, Sendable {
                 return y - pair.minimum(at: remaining, dropOffset: y) + allowance
             }
         }
-        var row = StripSprings(physics, offsets: x, velocities: speeds ?? Array(repeating: 0, count: x.count),
+        var row = StripSprings(physics, offsets: x, velocities: speeds,
                                tolerance: 0.05, contacts: pairs, shape: shape, ceiling: ceiling)
         landing = liveDrop.map { StripLandingMotion(dropIn: $0, neighborsBelow: x.count, swayStrength: swayStrength) }
         if let landing, let liveDrop {
@@ -366,10 +305,9 @@ public struct StripShiftPlan: Equatable, Sendable {
                              pairs: contacts, shape: shape)
         }
         springs = row
-        let clear = max(springs.duration, shape?.settleTime ?? 0)
-        // Geometry-free previews still reserve the full neighbor motion.
-        drop = falling ? liveDrop ?? StripDropInMotion(physics: physics, height: dropHeight, clearAt: clear) : nil
-        duration = max(clear, drop?.duration ?? 0)
+        // A single card has no neighboring pair.
+        drop = falling ? liveDrop ?? StripDropInMotion(physics: physics, height: dropHeight) : nil
+        duration = max(springs.duration, shape?.settleTime ?? 0, drop?.duration ?? 0)
     }
 
     public func offset(at elapsed: TimeInterval, index: Int) -> CGFloat {
@@ -414,11 +352,10 @@ package struct StripShiftPlayback {
     package private(set) var start: TimeInterval
     package let resumed: Bool
 
-    /// A retarget inherits a moving pose at sampling time. A pinned flight also has an
-    /// absolute contact deadline, even when its copy attaches during this render.
+    /// A retarget inherits a moving pose at sampling time.
     package mutating func publish(at time: TimeInterval, sampledAt now: TimeInterval,
-                                  previous: Self?, awaitingAttachment: Bool) -> TimeInterval {
-        guard !resumed, !awaitingAttachment,
+                                  previous: Self?, inheritedDrop: Bool) -> TimeInterval {
+        guard !resumed, !inheritedDrop,
               previous.map({ now >= $0.start + $0.plan.duration }) ?? true else { return now }
         start = time
         return time

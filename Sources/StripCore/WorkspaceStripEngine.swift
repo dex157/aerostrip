@@ -43,22 +43,9 @@ public struct StripMotionOrigin: Equatable, Sendable {
     public let projection: StripProjection
 
     package let velocity: CGFloat
-    package var timeToContact: TimeInterval = 0
-    package let pinnedSlot: SlotQuad?
-
-    package init(pinnedSlot: SlotQuad, panelY: CGFloat, timeToContact: TimeInterval = 0) {
-        velocity = 0
-        self.timeToContact = timeToContact
-        self.pinnedSlot = pinnedSlot
-        let outer = pinnedSlot.onLeft ? pinnedSlot.leftBottomY + pinnedSlot.leftTopY
-                                      : pinnedSlot.rightBottomY + pinnedSlot.rightTopY
-        centerY = outer / 2 - panelY
-        projection = .identity
-    }
 
     public init(centerY: CGFloat, projection: StripProjection = .identity, velocity: CGFloat = 0) {
         self.velocity = velocity
-        pinnedSlot = nil
         self.centerY = centerY
         self.projection = projection
     }

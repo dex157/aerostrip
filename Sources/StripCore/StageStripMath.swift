@@ -31,57 +31,35 @@ public struct SlotQuad: Equatable, Sendable {
     }
 }
 
-/// Constant acceleration from rest or a continued preview fall, with contact velocity in points per second.
+/// Constant acceleration from rest, with contact velocity in points per second.
 public struct StripDropInMotion: Equatable, Sendable {
     public static let height: CGFloat = 144
     public let height: CGFloat
     public let physics: MotionPhysics
     public let duration: TimeInterval
     public let impactSpeed: CGFloat
-    private let initialSpeed: CGFloat
     package var fadeDuration: TimeInterval { min(0.20, duration) }
 
     public init(physics: MotionPhysics, height: CGFloat = Self.height) {
-        self.init(physics: physics, height: height, clearAt: 0)
-    }
-
-    init(physics: MotionPhysics, height: CGFloat, clearAt: TimeInterval, initialSpeed: CGFloat = 0) {
-        self.initialSpeed = initialSpeed
         self.physics = physics
         self.height = height.isFinite ? max(0, height) : 0
         // Gravity is the acceleration of a card spring stretched by 8% of a drop.
         let scale = SpringPlan.Role.cardShift.frequencyScale
         let gravity = CGFloat(Double(Self.height) * 0.08 * physics.stiffness * scale * scale / physics.mass)
-        // Start falling immediately. Reduce acceleration when the slot needs
-        // longer to clear, keeping the contact speed consistent with y(t).
-        let twiceHeight = 2 * self.height
-        let finalSpeed = (initialSpeed * initialSpeed + gravity * twiceHeight).squareRoot()
-        let freeFall = initialSpeed == 0 ? (twiceHeight / gravity).squareRoot() : twiceHeight / (finalSpeed + initialSpeed)
-        duration = max(clearAt, TimeInterval(freeFall))
-        let mean: CGFloat = duration > 0 ? self.height / CGFloat(duration) : 0
-        // When the row needs longer than coasting would take, brake smoothly
-        // with a rational curve so the card never crosses the slot early.
-        impactSpeed = initialSpeed > mean ? mean * mean / initialSpeed : 2 * mean - initialSpeed
+        duration = (2 * self.height / gravity).squareRoot()
+        impactSpeed = duration > 0 ? 2 * (self.height / duration) : 0
     }
 
     public func offset(at elapsed: TimeInterval) -> CGFloat {
         guard elapsed < duration, height > 0 else { return 0 }
         let t = max(0, elapsed) / duration
-        if initialSpeed == 0 { return height * (1 - t * t) }
-        let k = initialSpeed * duration / height
-        if k > 1 { return height * (1 - t) / (1 + (k - 1) * t) }
-        return height * (1 - t) * (1 + (1 - k) * t)
+        return height * (1 - t * t)
     }
 
     func speed(at elapsed: TimeInterval) -> CGFloat {
         guard duration > 0, height > 0 else { return 0 }
         let t = min(1, max(0, elapsed) / duration)
-        let k = initialSpeed * duration / height
-        if k > 1 {
-            let denominator = 1 + (k - 1) * t
-            return initialSpeed / (denominator * denominator)
-        }
-        return initialSpeed + (impactSpeed - initialSpeed) * t
+        return impactSpeed * t
     }
 }
 
@@ -280,6 +258,7 @@ public struct PerspectiveHomography: Equatable, Sendable {
 
 public struct StripSlotGeometry: Equatable, Sendable {
     public let index: Int
+    package let decorationScale: CGFloat
     public let itemSize: CGSize
     public let panelQuad: [CGPoint]
     public let screenQuad: SlotQuad
@@ -445,9 +424,10 @@ public struct StripSlotShift {
     }
 
     // Center the pin independently of contact corrections applied to the wrapper.
-    static func pinnedCorners(_ pin: SlotQuad, in slot: StripSlotGeometry) -> [CGPoint] {
+    private static func pinnedCorners(_ pin: SlotQuad, in slot: StripSlotGeometry) -> [CGPoint] {
         let origin = panelOrigin(of: slot)
-        let offset = StripMotionOrigin(pinnedSlot: pin, panelY: origin.y).centerY - slot.centerY
+        let outer = pin.onLeft ? pin.leftBottomY + pin.leftTopY : pin.rightBottomY + pin.rightTopY
+        let offset = outer / 2 - origin.y - slot.centerY
         return pin.corners(relativeTo: origin).map { CGPoint(x: $0.x, y: $0.y - offset) }
     }
 
@@ -474,6 +454,7 @@ struct StripPanelGeometry {
     let areaAX: CGRect
     let dropZone: StripDropZone
     let capacity: Int
+    let shrink: StripShrink
 
     var onLeft: Bool { dropZone.onLeft }
 
@@ -482,12 +463,14 @@ struct StripPanelGeometry {
         coordinates: ScreenCoordinateSpace,
         onLeft: Bool,
         width: CGFloat,
-        metrics: StripMetrics
+        metrics: StripMetrics,
+        shrink: StripShrink
     ) {
+        self.shrink = shrink
         let visibleAX = display.visibleFrameAX
         dropZone = StripDropZone(visibleAX: visibleAX, stripWidth: width, onLeft: onLeft)
         panelFrameAppKit = coordinates.toAppKit(dropZone.panelFrameAX)
-        capacity = StageStripMath.maxVisibleSlots(height: visibleAX.height, slotPitch: metrics.slotPitch)
+        capacity = StageStripMath.maxVisibleSlots(height: visibleAX.height, slotPitch: metrics.slotPitch, uniform: shrink == .off)
         areaAX = CGRect(
             x: visibleAX.minX + (onLeft ? width : 0),
             y: visibleAX.minY,
@@ -506,10 +489,15 @@ public enum StageStripMath {
     /// AeroStrip: which card is the largest. `.ranked` shrinks cards with their rank, `.reversed`
     /// shrinks them toward rank 0 of a strip with `count` cards, `.uniform` keeps every card full size.
     public enum SlotScaleOrder: Equatable, Sendable { case ranked, reversed(count: Int), uniform }
+    // Default for standalone public math calls only. Presenters always supply their own order.
     nonisolated(unsafe) public static var slotScaleOrder: SlotScaleOrder = .ranked
 
     public static func slotScale(at index: Int) -> CGFloat {
-        switch slotScaleOrder {
+        slotScale(at: index, order: slotScaleOrder)
+    }
+
+    private static func slotScale(at index: Int, order: SlotScaleOrder) -> CGFloat {
+        switch order {
         case .ranked: return rankedSlotScale(at: index)
         case let .reversed(count): return rankedSlotScale(at: count - 1 - max(0, index))
         case .uniform: return 1
@@ -522,7 +510,11 @@ public enum StageStripMath {
 
     /// Icons and stage labels shrink with their card, retaining at least 70% of their usual size.
     public static func decorationScale(at index: Int) -> CGFloat {
-        let compression = (1 - slotScale(at: index)) / (1 - minimumSlotScale)
+        decorationScale(for: slotScale(at: index))
+    }
+
+    private static func decorationScale(for scale: CGFloat) -> CGFloat {
+        let compression = (1 - scale) / (1 - minimumSlotScale)
         return 1 - (1 - minimumDecorationScale) * compression
     }
 
@@ -533,12 +525,11 @@ public enum StageStripMath {
         return 2 - min(1, max(0, compression / denseCompression))
     }
 
-    /// Space used by the cards, including their share of the inter-card spacing.
-    private static func columnHeight(count: Int, slotPitch: CGFloat) -> CGFloat {
-        (0..<max(0, count)).reduce(0) { $0 + slotPitch * slotScale(at: $1) }
+    public static func maxVisibleSlots(height: CGFloat, slotPitch: CGFloat = 138) -> Int {
+        maxVisibleSlots(height: height, slotPitch: slotPitch, uniform: slotScaleOrder == .uniform)
     }
 
-    public static func maxVisibleSlots(height: CGFloat, slotPitch: CGFloat = 138) -> Int {
+    fileprivate static func maxVisibleSlots(height: CGFloat, slotPitch: CGFloat, uniform: Bool) -> Int {
         guard height.isFinite, slotPitch.isFinite, slotPitch > 0 else { return 1 }
         // Preserve the existing clearance for the virtual landing slot and the new-stage targets.
         let budget = height - max(0, 200 - slotPitch)
@@ -546,7 +537,7 @@ public enum StageStripMath {
         var count = 0
         while used <= budget {
             // The capacity is the same whichever end the cards shrink toward.
-            used += slotPitch * (slotScaleOrder == .uniform ? 1 : rankedSlotScale(at: count))
+            used += slotPitch * (uniform ? 1 : rankedSlotScale(at: count))
             if used > budget { break }
             count += 1
         }
@@ -557,15 +548,18 @@ public enum StageStripMath {
     /// The slots just outside the column serve as flight and new-stage destinations.
     public static func slotCenterY(index: Int, count: Int, panelHeight: CGFloat, slotPitch: CGFloat = 138,
                                    alignment: StripAlignment = .center, margin: CGFloat = 0) -> CGFloat {
-        if alignment == .top {
-            return panelHeight - slotCenterY(index: index, count: count, panelHeight: panelHeight, slotPitch: slotPitch,
-                                             alignment: .bottom, margin: margin)
-        }
+        slotCenterY(index: index, count: count, panelHeight: panelHeight, slotPitch: slotPitch,
+                    alignment: alignment, margin: margin, order: slotScaleOrder)
+    }
+
+    private static func slotCenterY(index: Int, count: Int, panelHeight: CGFloat, slotPitch: CGFloat,
+                                    alignment: StripAlignment, margin: CGFloat, order: SlotScaleOrder) -> CGFloat {
         guard count > 0 else { return panelHeight / 2 }
-        let column = columnHeight(count: count, slotPitch: slotPitch)
-        let top = alignment == .bottom ? margin + column : (panelHeight + column) / 2
-        if index < 0 { return top + slotPitch / 2 }
-        return top - columnHeight(count: index, slotPitch: slotPitch) - slotPitch * slotScale(at: index) / 2
+        func pitch(_ i: Int) -> CGFloat { slotPitch * slotScale(at: i, order: order) }
+        func height(_ n: Int) -> CGFloat { (0..<n).reduce(0) { $0 + pitch($1) } }
+        let top = alignment == .center ? (panelHeight + height(count)) / 2 : margin + height(count)
+        let center = index < 0 ? top + slotPitch / 2 : top - height(index) - pitch(index) / 2
+        return alignment == .top ? panelHeight - center : center
     }
 
     /// Full window bounds for previews and highlights, even if a window overlaps the strip.
@@ -576,12 +570,12 @@ public enum StageStripMath {
 
     static func slotGeometry(
         index: Int, count: Int, groupSize: CGSize, panelSize: CGSize, panelOriginAppKit: CGPoint,
-        onLeft: Bool, metrics: StripMetrics
+        onLeft: Bool, metrics: StripMetrics, order: SlotScaleOrder
     ) -> StripSlotGeometry {
         let centerY = slotCenterY(index: index, count: count, panelHeight: panelSize.height, slotPitch: metrics.slotPitch,
-                                  alignment: metrics.alignment, margin: metrics.alignmentMargin)
-        return slotGeometry(centerY: centerY, groupSize: groupSize, panelSize: panelSize,
-                            panelOriginAppKit: panelOriginAppKit, onLeft: onLeft, metrics: metrics, index: index)
+                                  alignment: metrics.alignment, margin: metrics.alignmentMargin, order: order)
+        return makeSlotGeometry(centerY: centerY, groupSize: groupSize, panelSize: panelSize, panelOriginAppKit: panelOriginAppKit,
+                                onLeft: onLeft, metrics: metrics, index: index, scale: slotScale(at: index, order: order))
     }
 
     /// Shared perspective trapezoid for strip rendering, flights in either direction, and highlighting.
@@ -594,34 +588,22 @@ public enum StageStripMath {
         metrics: StripMetrics = StripMetrics(),
         index: Int = 0
     ) -> StripSlotGeometry {
+        makeSlotGeometry(centerY: centerY, groupSize: groupSize, panelSize: panelSize, panelOriginAppKit: panelOriginAppKit,
+                         onLeft: onLeft, metrics: metrics, index: index, scale: slotScale(at: index))
+    }
+
+    private static func makeSlotGeometry(
+        centerY: CGFloat, groupSize: CGSize, panelSize: CGSize, panelOriginAppKit: CGPoint,
+        onLeft: Bool, metrics: StripMetrics, index: Int, scale: CGFloat
+    ) -> StripSlotGeometry {
         let available = panelSize.width - 2 * metrics.edgeInset - metrics.overhang
         let tw = available / metrics.planeFitFactor
         let maxHeight = min(tw * 0.95, metrics.maxPreviewHeight)
         let w = max(groupSize.width, 1)
         let h = max(groupSize.height, 1)
         let s = min(tw / w, maxHeight / h)
-        return makeSlotGeometry(
-            centerY: centerY,
-            itemSize: CGSize(width: w * s, height: h * s),
-            panelSize: panelSize,
-            panelOriginAppKit: panelOriginAppKit,
-            onLeft: onLeft,
-            metrics: metrics, index: index
-        )
-    }
-
-    private static func makeSlotGeometry(
-        centerY: CGFloat,
-        itemSize baseSize: CGSize,
-        panelSize: CGSize,
-        panelOriginAppKit: CGPoint,
-        onLeft: Bool,
-        metrics: StripMetrics,
-        index: Int
-    ) -> StripSlotGeometry {
-        let scale = slotScale(at: index)
+        let baseSize = CGSize(width: w * s, height: h * s)
         let itemSize = CGSize(width: baseSize.width * scale, height: baseSize.height * scale)
-        let available = panelSize.width - 2 * metrics.edgeInset - metrics.overhang
         let midY = panelSize.height / 2
         let outerInset = metrics.edgeInset + metrics.overhang
         let baseOuterX = onLeft ? outerInset : panelSize.width - outerInset
@@ -668,6 +650,7 @@ public enum StageStripMath {
         let homography = PerspectiveHomography(width: itemSize.width, height: itemSize.height, quad: panelQuad)
         return StripSlotGeometry(
             index: index,
+            decorationScale: decorationScale(for: scale),
             itemSize: itemSize,
             panelQuad: panelQuad,
             screenQuad: screenQuad,

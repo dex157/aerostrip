@@ -18,10 +18,8 @@ final class AeroStripController: StripGestureActions {
 
     private var current: String?
     private var mru: [String] = []
-    /// Window frames seen while their workspace was focused. AeroSpace moves hidden windows into a corner,
-    /// so the arrangement on a card comes from here.
-    private var frames: [WindowID: CGRect] = [:]
-    private var zOrder: [WindowID: Int] = [:]
+    private var workspaceLayout = WorkspaceLayout()
+    private var periodicCapture = false
     private var renderScheduled = false
     /// Measured after a render at rest; reset when the strip geometry changes.
     private var edgeTrim: CGFloat = 0
@@ -29,10 +27,8 @@ final class AeroStripController: StripGestureActions {
     private let cardOvershoot: CGFloat = 1
     /// Closest a stage letter or app icon may come to the screen edge.
     private let decorationClearance: CGFloat = 4
-    /// The last AeroSpace window list and WindowServer entries. A workspace switch draws from them at once:
-    /// switching does not change which windows belong to which workspace.
+    /// Use the last window list immediately when switching workspaces.
     private var aeroWindows: [AeroWindow] = []
-    private var entries: [DesktopWindowEntry] = []
     private var refreshing = false
     private var refreshAgain = false
     /// Bindings by mode, to tell from a key press where AeroSpace is about to switch.
@@ -53,8 +49,8 @@ final class AeroStripController: StripGestureActions {
     func start() {
         visual.showStrip()
         current = Aero.focusedWorkspace()
-        aeroWindows = Aero.windows() ?? []
-        entries = MacOSStripEnvironment.windowList()
+        workspaceLayout.accordionPadding = Aero.accordionPadding()
+        updateWindows(Aero.windows() ?? [], entries: MacOSStripEnvironment.windowList())
         render(dropIn: nil)
         loadBindings()
         subscription = AeroSubscription { [weak self] in self?.handle($0) }
@@ -71,7 +67,11 @@ final class AeroStripController: StripGestureActions {
 
     private func startSnapshotTimer() {
         snapshotTimer?.invalidate()
-        snapshotTimer = Timer.scheduledTimer(withTimeInterval: settings.windowSnapshotInterval, repeats: true) { [weak self] _ in
+        periodicCapture = false
+        // Keep polling geometry, missing snapshots and bindings even with periodic capture disabled.
+        let interval = settings.windowSnapshotInterval
+        snapshotTimer = Timer.scheduledTimer(withTimeInterval: interval > 0 ? interval : 3, repeats: true) { [weak self] _ in
+            self?.periodicCapture = interval > 0
             self?.refresh()
             self?.loadBindings()
         }
@@ -80,8 +80,19 @@ final class AeroStripController: StripGestureActions {
     private func loadBindings() {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let bindings = Aero.bindings()
-            DispatchQueue.main.async { if !bindings.isEmpty { self?.bindings = bindings } }
+            let padding = Aero.accordionPadding()
+            DispatchQueue.main.async {
+                if !bindings.isEmpty { self?.bindings = bindings }
+                self?.workspaceLayout.accordionPadding = padding
+            }
         }
+    }
+
+    private func updateWindows(_ windows: [AeroWindow], entries: [DesktopWindowEntry]) {
+        aeroWindows = windows
+        workspaceLayout.record(windows, entries: entries, current: current,
+                               screens: NSScreen.screens.map { env.coordinates.toAX($0.frame) })
+        store.prune(keeping: windows)
     }
 
     /// Reads AeroSpace and WindowServer off the main thread, then redraws.
@@ -95,9 +106,9 @@ final class AeroStripController: StripGestureActions {
                 guard let self else { return }
                 self.refreshing = false
                 if let windows {
-                    self.aeroWindows = windows
-                    self.entries = entries
-                    self.render(dropIn: nil)
+                    self.updateWindows(windows, entries: entries)
+                    self.render(dropIn: nil, periodic: self.periodicCapture)
+                    self.periodicCapture = false
                 }
                 if self.refreshAgain { self.refreshAgain = false; self.refresh() }
             }
@@ -136,6 +147,9 @@ final class AeroStripController: StripGestureActions {
                     self.render(dropIn: nil)
                 }
             }
+        case "focus-changed":
+            if let workspace = event.workspace, let id = event.windowId { workspaceLayout.focused[workspace] = id }
+            refresh()
         case "focused-workspace-changed":
             guard let to = event.workspace else { refresh(); return }
             if let guess = predicted, guess.to == to, guess.from == event.prevWorkspace, Date() < guess.deadline {
@@ -177,32 +191,13 @@ final class AeroStripController: StripGestureActions {
 
     /// Redraws the strip. While the strip is still shifting, a redraw that would not change the order waits for
     /// the shift to end, so snapshot updates never cut the drop short.
-    private func render(dropIn: String?) {
+    private func render(dropIn: String?, periodic: Bool = false) {
         let windows = aeroWindows
         // A key press can be wrong (another app took the key): fall back to what AeroSpace reports.
         if let guess = predicted, Date() >= guess.deadline {
             predicted = nil
             current = Aero.focusedWorkspace() ?? current
         }
-        let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-
-        let currentIDs = Set(windows.filter { $0.workspace == current }.map { WindowID($0.id) })
-        // The workspace event arrives before AeroSpace brings the windows back from the hiding corner. A frame
-        // counts only once the window is mostly on screen; otherwise its card would stack every window there.
-        let screens = NSScreen.screens.map { env.coordinates.toAX($0.frame) }
-        let isPlaced = { (frame: CGRect) -> Bool in
-            let area = frame.width * frame.height
-            let shown = screens.reduce(CGFloat(0)) { sum, screen in
-                let part = screen.intersection(frame)
-                return part.isNull ? sum : sum + part.width * part.height
-            }
-            return area > 0 && shown >= area * 0.6
-        }
-        for (index, entry) in entries.enumerated() where currentIDs.contains(entry.id) && isPlaced(entry.boundsAX) {
-            frames[entry.id] = entry.boundsAX
-            zOrder[entry.id] = index
-        }
-
         let byWorkspace = Dictionary(grouping: windows, by: \.workspace)
         let stageKeys = Set(byWorkspace.keys).subtracting([current].compactMap { $0 })
         for key in stageKeys.sorted() where !mru.contains(key) { mru.append(key) }
@@ -218,33 +213,17 @@ final class AeroStripController: StripGestureActions {
         visible = visible.insetBy(dx: 0, dy: min(marginY, visible.height / 4))
         let display = DisplayInfo(id: screen.id, name: screen.name, frameAX: screen.frameAX, visibleFrameAX: visible,
                                   backingScaleFactor: screen.backingScaleFactor, isPrimary: screen.isPrimary)
-        let stages: [StripRenderStage] = mru.filter { stageKeys.contains($0) }.compactMap { key in
-            // A workspace not seen on screen yet: its windows sit in AeroSpace's hiding corner, mostly off
-            // screen. Keep their sizes and lay them out left to right, as AeroSpace tiles by default.
-            var nextX = display.visibleFrameAX.minX
-            let wins: [StripRenderWindow] = (byWorkspace[key] ?? []).compactMap { w in
-                let id = WindowID(w.id)
-                let frame: CGRect
-                if let seen = frames[id] {
-                    frame = seen
-                } else if let size = byID[id]?.boundsAX.size {
-                    frame = CGRect(origin: CGPoint(x: nextX, y: display.visibleFrameAX.minY), size: size)
-                    nextX += size.width
-                } else {
-                    return nil
-                }
-                guard frame.width > 1, frame.height > 1 else { return nil }
-                return StripRenderWindow(id: id, pid: ProcessID(w.pid), frameAX: frame)
-            }
-            // Back to front: the frontmost window when the workspace was last focused is drawn last.
-            let sorted = wins.sorted { (zOrder[$0.id] ?? Int.max) > (zOrder[$1.id] ?? Int.max) }
-            return sorted.isEmpty ? nil : StripRenderStage(key: key, badgeText: key, windows: sorted)
-        }
-
         let placement = presenter.placement(display: display, coordinates: env.coordinates,
                                             onLeft: settings.stripEdge == .left, baseWidth: settings.stripWidth)
-        let shown = Array(stages.prefix(placement.capacity))
-        let orderChanged = shown.map(\.key) != presenter.layout.slots.map(\.key)
+        var shown: [StripRenderStage] = []
+        for key in mru where stageKeys.contains(key) {
+            let windows = workspaceLayout.windows(byWorkspace[key] ?? [], at: display.visibleFrameAX.origin)
+            guard !windows.isEmpty else { continue }
+            shown.append(StripRenderStage(key: key, badgeText: key, windows: windows))
+            if shown.count == placement.capacity { break }
+        }
+
+        let orderChanged = !shown.elementsEqual(presenter.layout.slots) { $0.key == $1.key }
         if dropIn == nil, !orderChanged, let remaining = visual.remainingStripShift, remaining > 0 {
             scheduleRender(after: remaining)
         } else {
@@ -258,18 +237,8 @@ final class AeroStripController: StripGestureActions {
             alignDecorationsToEdge()
         }
 
-        // Fresh snapshots of what is on screen now, so the card that drops on the next switch shows it.
-        let shownIDs = Set(shown.flatMap { $0.windows.map(\.id) })
-        let targets = (Array(currentIDs) + shownIDs.filter { !capture.hasSnapshot(for: $0) }).compactMap { id in
-            byID[id].map { WindowCaptureTarget(id: id, size: (frames[id] ?? $0.boundsAX).size) }
-        }
-        capture.pruneSnapshots(keeping: Set(windows.map { WindowID($0.id) }))
-        guard !targets.isEmpty else { return }
-        capture.captureWindows(targets, shouldPublish: { _, _ in true }) { [weak self] written in
-            DispatchQueue.main.async {
-                guard let self, !written.isDisjoint(with: shownIDs) else { return }
-                self.scheduleRender(after: self.visual.remainingStripShift ?? 0)
-            }
+        capture.update(shown, periodic: periodic) { [weak self] id in
+            self?.visual.refreshThumbnails(for: id)
         }
     }
 

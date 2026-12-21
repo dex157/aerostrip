@@ -70,7 +70,7 @@ public struct StripLayout: Equatable, Sendable {
         metrics = StripMetrics()
     }
 
-    init(model: StripRenderModel, metrics: StripMetrics) {
+    init(model: StripRenderModel, metrics: StripMetrics, order: StageStripMath.SlotScaleOrder) {
         var slots: [StripSlotLayout] = []
         for (i, stage) in model.stages.enumerated() {
             guard !stage.windows.isEmpty else { continue }
@@ -78,7 +78,7 @@ public struct StripLayout: Equatable, Sendable {
             let contentRect = StageStripMath.thumbnailBounds(for: group, in: model.areaAX)
             let geom = StageStripMath.slotGeometry(index: i, count: model.stages.count, groupSize: contentRect.size,
                                                    panelSize: model.panelFrameAppKit.size, panelOriginAppKit: model.panelFrameAppKit.origin,
-                                                   onLeft: model.onLeft, metrics: metrics)
+                                                   onLeft: model.onLeft, metrics: metrics, order: order)
             guard geom.homography.isValid else { continue }
             let itemBounds = CGRect(origin: .zero, size: geom.itemSize)
             let projectBounds = { (r: CGRect) -> CGRect in

@@ -65,12 +65,10 @@ final class MacOSWorkspaceVisualAdapter {
         hold.duration = end - now
         trailingClickCatcher.add(hold, forKey: Self.clickBandHoldKey)
     }
-    let snapshotThumbnailScales = NSMapTable<CALayer, NSNumber>.weakToStrongObjects()
 
     struct LandingSway {
         let motion: StripLandingMotion
         let start: CFTimeInterval
-        let slot: SlotQuad
         let animationKey = landingSwayPrefix + UUID().uuidString
     }
 
@@ -131,7 +129,6 @@ final class MacOSWorkspaceVisualAdapter {
     var slotLayers: [String: StripSlotLayers] = [:]
     var slotDecorationFadeStarts: [String: CFTimeInterval] = [:]
     var shiftProjectionLayers: [String: CALayer] = [:]
-    var slotCenterYs: [String: CGFloat] = [:]
     var activeShift: StripShiftPlayback?
     var letters: [String: (layer: CALayer, motion: StripLetterMotion)] = [:]
     var letterStart: CFTimeInterval = 0
@@ -221,7 +218,6 @@ final class MacOSWorkspaceVisualAdapter {
         slotLayers.removeAll()
         slotDecorationFadeStarts.removeAll()
         shiftProjectionLayers.removeAll()
-        slotCenterYs.removeAll()
         activeShift = nil
         letters.removeAll()
         dropInLanding = nil
@@ -231,9 +227,12 @@ final class MacOSWorkspaceVisualAdapter {
     func stripMotionOrigins() -> [String: StripMotionOrigin]? {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return nil }
         let now = CACurrentMediaTime()
-        var origins = slotCenterYs.mapValues { StripMotionOrigin(centerY: $0) }
+        var origins: [String: StripMotionOrigin] = [:]
         for (index, slot) in layout.slots.enumerated() {
-            guard let wrapper = slotLayers[slot.key]?.preview else { continue }
+            guard let wrapper = slotLayers[slot.key]?.preview else {
+                origins[slot.key] = StripMotionOrigin(centerY: slot.centerY)
+                continue
+            }
             origins[slot.key] = StripMotionOrigin(
                 centerY: slot.centerY + displayedOffsetY(of: wrapper),
                 projection: displayedProjection(of: shiftProjectionLayers[slot.key]),
@@ -243,24 +242,15 @@ final class MacOSWorkspaceVisualAdapter {
     }
 
     /// Only the leaf changes. Keep the projection, clip, stacking, sway and fade clocks intact.
-    func refreshThumbnails() {
+    func refreshThumbnails(for id: WindowID? = nil) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for slot in layout.slots {
-            for window in slot.windows {
+            for window in slot.windows where id == nil || window.id == id {
                 guard let (layer, scale) = thumbnails[window.id] else { continue }
                 let image = store.thumbnailImage(for: window.id, matching: window.frameAX.size)
                 guard (layer.contents as AnyObject?) !== image else { continue }
-                layer.contents = image
-                if image != nil {
-                    layer.sublayers = nil
-                    layer.backgroundColor = nil
-                    layer.cornerRadius = cornerRadius
-                    snapshotThumbnailScales.setObject(NSNumber(value: Double(scale)), forKey: layer)
-                } else {
-                    snapshotThumbnailScales.removeObject(forKey: layer)
-                    showThumbnailSilhouette(on: layer, scale: scale)
-                }
+                setThumbnail(image, on: layer, scale: scale)
             }
         }
         CATransaction.commit()

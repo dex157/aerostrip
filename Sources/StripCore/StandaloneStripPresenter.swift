@@ -39,7 +39,7 @@ public final class StandaloneStripPresenter {
     public func placement(display: DisplayInfo, coordinates: ScreenCoordinateSpace, onLeft: Bool, baseWidth: CGFloat) -> Placement {
         Placement(geometry: StripPanelGeometry(
             display: display, coordinates: coordinates, onLeft: onLeft,
-            width: metrics.panelWidth(baseWidth: baseWidth), metrics: metrics
+            width: metrics.panelWidth(baseWidth: baseWidth), metrics: metrics, shrink: shrink
         ))
     }
 
@@ -55,13 +55,13 @@ public final class StandaloneStripPresenter {
         interaction: StripInteraction
     ) -> (model: StripRenderModel, layout: StripLayout) {
         let panel = placement.geometry
-        let shown = Array(stages.prefix(panel.capacity))
-        // Rank 0 is at the top of the column, or at its bottom when the column is pinned to the top.
-        let rankRunsDown = metrics.alignment != .top
-        switch shrink {
-        case .off: StageStripMath.slotScaleOrder = .uniform
-        case .down: StageStripMath.slotScaleOrder = rankRunsDown ? .ranked : .reversed(count: shown.count)
-        case .up: StageStripMath.slotScaleOrder = rankRunsDown ? .reversed(count: shown.count) : .ranked
+        let shown = stages.count <= panel.capacity ? stages : Array(stages.prefix(panel.capacity))
+        let mirrored = metrics.alignment == .top
+        // The mirrored motion layout must use the same sizes as the displayed cards.
+        let order: StageStripMath.SlotScaleOrder = switch panel.shrink {
+        case .off: .uniform
+        case .down: mirrored ? .reversed(count: shown.count) : .ranked
+        case .up: mirrored ? .ranked : .reversed(count: shown.count)
         }
         var model = StripRenderModel(
             stages: shown,
@@ -69,18 +69,16 @@ public final class StandaloneStripPresenter {
             panelFrameAppKit: panel.panelFrameAppKit,
             onLeft: panel.onLeft
         )
-        let stripLayout = StripLayout(model: model, metrics: metrics)
-        let mirrored = metrics.alignment == .top
+        let stripLayout = StripLayout(model: model, metrics: metrics, order: order)
         var planMetrics = metrics
         if mirrored { planMetrics.alignment = .bottom }
-        let motionLayout = mirrored ? StripLayout(model: model, metrics: planMetrics) : stripLayout
+        let motionLayout = mirrored ? StripLayout(model: model, metrics: planMetrics, order: order) : stripLayout
         let height = model.panelFrameAppKit.height
         let previous = planLayout
-        let orderChanged = stripLayout.slots.map(\.key) != layout.slots.map(\.key)
+        let orderChanged = !stripLayout.slots.elementsEqual(layout.slots) { $0.key == $1.key }
         if orderChanged, layout.panelFrameAppKit == model.panelFrameAppKit, layout.onLeft == model.onLeft,
            let shownOrigins = origins {
-            // Poses in the plan's frame: mirrored centers and velocities; pins and tilts are not mirrored, so
-            // a strip pinned to the top starts its plan from upright cards.
+            // Mirror centers and velocities, leaving the cards upright.
             let origins = mirrored ? shownOrigins.mapValues {
                 StripMotionOrigin(centerY: height - $0.centerY, velocity: -$0.velocity)
             } : shownOrigins
@@ -92,7 +90,6 @@ public final class StandaloneStripPresenter {
                 (origins[slot.key]?.centerY ?? previous.slot(forKey: slot.key)?.centerY).map { $0 - slot.centerY }
             }
             let reshaping = motionLayout.slots.contains { slot in
-                if let pin = origins[slot.key]?.pinnedSlot { return pin != slot.geometry.screenQuad }
                 guard let old = previous.slot(forKey: slot.key) else { return false }
                 return old.geometry.index != slot.geometry.index || old.geometry.itemSize != slot.geometry.itemSize
                     || (origins[slot.key]?.projection ?? .identity) != .identity
@@ -103,9 +100,7 @@ public final class StandaloneStripPresenter {
                                       oldAbove: previous.slot(forKey: above.key)?.geometry,
                                       oldBelow: previous.slot(forKey: below.key)?.geometry,
                                       aboveProjection: upper?.projection ?? .identity,
-                                      belowProjection: lower?.projection ?? .identity,
-                                      abovePin: upper?.pinnedSlot, belowPin: lower?.pinnedSlot,
-                                      timeToContact: max(upper?.timeToContact ?? 0, lower?.timeToContact ?? 0))
+                                      belowProjection: lower?.projection ?? .identity)
             }
             var offsets = knownOffsets.map { $0 ?? 0 }
             if let anchor = knownOffsets.firstIndex(where: { $0 != nil }) {

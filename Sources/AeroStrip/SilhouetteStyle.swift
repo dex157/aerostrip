@@ -7,10 +7,7 @@ import StripCore
 import simd
 
 extension MacOSWorkspaceVisualAdapter {
-    static let silhouetteFill = NSColor(white: 0.09, alpha: 0.28).cgColor
-
-    static func addSilhouetteTitleBar(to content: CALayer, scale: CGFloat = 1,
-                                       onBar: ((CALayer, CGFloat) -> Void)? = nil) {
+    private static func addSilhouetteTitleBar(to content: CALayer, scale: CGFloat) {
         let limit = min(content.bounds.width / 68, content.bounds.height / 56)
         let unit = min(scale, limit)
         guard unit > 0 else { return }
@@ -20,7 +17,6 @@ extension MacOSWorkspaceVisualAdapter {
         bar.anchorPoint = CGPoint(x: 0, y: 1)
         bar.position = CGPoint(x: 0, y: content.bounds.height)
         bar.bounds = CGRect(x: 0, y: 0, width: content.bounds.width, height: height)
-        onBar?(bar, limit / unit)
         bar.autoresizingMask = [.layerWidthSizable, .layerMinYMargin]
         bar.backgroundColor = NSColor(white: 1, alpha: 0.14).cgColor
         content.addSublayer(bar)
@@ -90,54 +86,41 @@ extension MacOSWorkspaceVisualAdapter {
         return ink.applying(CGAffineTransform(scaleX: 1 / CGFloat(width), y: 1 / CGFloat(height)))
     }
 
-    func showThumbnailSilhouette(on content: CALayer, scale: CGFloat) {
-        content.backgroundColor = Self.thumbnailPlaceholder
-        // Match the flying window's corner so the upper-left button stays inside the clip at landing.
-        content.cornerRadius = min(cornerRadius, 12 * scale)
-        Self.addSilhouetteTitleBar(to: content, scale: scale * Self.previewTitleBarMagnification)
+    func setThumbnail(_ image: CGImage?, on content: CALayer, scale: CGFloat) {
+        content.contents = image
+        if image != nil {
+            content.sublayers = nil
+            content.backgroundColor = nil
+            content.cornerRadius = cornerRadius
+        } else {
+            content.backgroundColor = Self.thumbnailPlaceholder
+            content.cornerRadius = min(cornerRadius, 12 * scale)
+            Self.addSilhouetteTitleBar(to: content, scale: scale * Self.previewTitleBarMagnification)
+        }
     }
 
     func makeWindowLayer(image: CGImage?, rect: CGRect, scale: CGFloat,
-                                 clippedTo thumbnailBounds: CGRect? = nil, thumbnailID: WindowID? = nil, windowScale: CGFloat = 1,
-                                 onBar: ((CALayer, CGFloat) -> Void)? = nil) -> CALayer {
-        let isThumbnail = thumbnailBounds != nil
-        let radius: CGFloat = isThumbnail ? cornerRadius : 12
-        let visibleRect = thumbnailBounds.map { rect.intersection($0) } ?? rect
+                         clippedTo thumbnailBounds: CGRect, thumbnailID: WindowID, windowScale: CGFloat) -> CALayer {
+        let visibleRect = rect.intersection(thumbnailBounds)
         let shadow = CALayer()
         shadow.frame = rect
         guard !visibleRect.isEmpty else { return shadow }
         let localVisibleRect = visibleRect.offsetBy(dx: -rect.minX, dy: -rect.minY)
         shadow.shadowOpacity = settings.stripShadowsEnabled ? Self.stripShadowOpacity : 0
-        shadow.shadowRadius = isThumbnail ? 6 : 16
-        shadow.shadowOffset = isThumbnail ? CGSize(width: -5, height: -2) : CGSize(width: -16, height: -6)
-        shadow.shadowPath = CGPath(roundedRect: localVisibleRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        shadow.shadowRadius = 6
+        shadow.shadowOffset = CGSize(width: -5, height: -2)
+        shadow.shadowPath = CGPath(roundedRect: localVisibleRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
         let content = CALayer()
         content.frame = shadow.bounds
-        content.cornerRadius = radius
         content.masksToBounds = true
-        content.contents = image
         content.contentsGravity = .resize
         content.contentsScale = scale
-        // Use unbiased mipmaps so a full-size snapshot stays sharp, downscales without shimmering, and
-        // reaches the strip without an abrupt change in sharpness.
         content.minificationFilter = Self.snapshotMinificationFilter
-        if isThumbnail {
-            if let thumbnailID { thumbnails[thumbnailID] = (content, windowScale) }
-            content.minificationFilterBias = Self.stripThumbnailMipBias
-            content.borderWidth = 0.5
-            content.borderColor = NSColor(white: 1, alpha: 0.15).cgColor
-            if image == nil {
-                showThumbnailSilhouette(on: content, scale: windowScale)
-            } else {
-                snapshotThumbnailScales.setObject(NSNumber(value: Double(windowScale)), forKey: content)
-            }
-        }
-        if !isThumbnail, image == nil {
-            content.backgroundColor = Self.silhouetteFill
-            content.borderColor = NSColor(white: 1, alpha: 0.30).cgColor
-            content.borderWidth = 1
-            Self.addSilhouetteTitleBar(to: content, onBar: onBar)
-        }
+        thumbnails[thumbnailID] = (content, windowScale)
+        content.minificationFilterBias = Self.stripThumbnailMipBias
+        content.borderWidth = 0.5
+        content.borderColor = NSColor(white: 1, alpha: 0.15).cgColor
+        setThumbnail(image, on: content, scale: windowScale)
         if visibleRect == rect {
             shadow.addSublayer(content)
         } else {

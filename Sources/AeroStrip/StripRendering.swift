@@ -15,7 +15,6 @@ private struct StripRenderBaseline {
     let canAnimate: Bool
     let dropInKey: String?
     let previousShift: StripShiftPlayback?
-    let awaitingAttachment: Bool
     let resume: Bool
     let elapsed: TimeInterval
     let shiftDuration: TimeInterval
@@ -76,7 +75,6 @@ private struct StripRenderPass {
 /// A stage card's content and the shift poses its decorations follow.
 private struct StripSlotCard {
     let geom: StripSlotGeometry
-    let centerY: CGFloat
     let wasVisible: Bool
     let drop: StripDropInMotion?
     let slotRemaining: [CGFloat]
@@ -161,7 +159,6 @@ extension MacOSWorkspaceVisualAdapter {
         let canAnimate = samePanel && animated
         let dropInKey = canAnimate ? model.dropInStageKey : nil
         let previousShift = activeShift
-        let awaitingAttachment = false
         activeShift = canAnimate ? StripShiftPlayback(plan: model.shiftPlan, now: now, previous: previousShift,
                                                       from: self.layout, to: layout) : nil
         let resume = activeShift?.resumed == true
@@ -175,7 +172,7 @@ extension MacOSWorkspaceVisualAdapter {
         return StripRenderBaseline(
             oldSlots: oldSlots, oldDecorationScales: oldDecorationScales, now: now, previousLetters: previousLetters,
             canAnimate: canAnimate, dropInKey: dropInKey, previousShift: previousShift,
-            awaitingAttachment: awaitingAttachment, resume: resume, elapsed: elapsed, shiftDuration: shiftDuration,
+            resume: resume, elapsed: elapsed, shiftDuration: shiftDuration,
             previousProjections: previousProjections, previousLayers: previousLayers,
             previousFadeStarts: previousFadeStarts)
     }
@@ -194,7 +191,6 @@ extension MacOSWorkspaceVisualAdapter {
         slotLayers = [:]
         slotDecorationFadeStarts = [:]
         shiftProjectionLayers = [:]
-        slotCenterYs = [:]
         let size = model.panelFrameAppKit.size
         let scale = panel.backingScaleFactor
         if scale != style.scale { renderedStyle = nil }
@@ -204,7 +200,7 @@ extension MacOSWorkspaceVisualAdapter {
         let shiftSteps = shiftDuration > 0 ? max(16, Int((shiftDuration * 120).rounded(.up))) : 0
         let plan = activeShift?.plan
         let inheritedDrop = plan?.drop != nil && (dropInKey == nil ||
-            model.shiftOrigins.values.contains { $0.pinnedSlot != nil || $0.timeToContact != 0 || $0.velocity != 0 })
+            model.shiftOrigins.values.contains { $0.velocity != 0 })
         var times = shiftSteps > 0 ? (0...shiftSteps).map { elapsed + shiftDuration * Double($0) / Double(shiftSteps) } : []
         // A drop can land between two samples while its neighbors keep moving.
         // Give every layer the same contact key so interpolation ends at impact.
@@ -244,8 +240,7 @@ extension MacOSWorkspaceVisualAdapter {
         let centerY = slot.centerY
         // Keep the compositor's current landing pose when snapshots or the slot order change.
         let wasVisible = (previousLayers[slot.key]?.opacity ?? 0) > 0
-        let pin = model.shiftOrigins[slot.key]?.pinnedSlot
-        var layers = StripSlotLayers(reusing: pin == nil ? previousLayers[slot.key] : nil)
+        var layers = StripSlotLayers(reusing: previousLayers[slot.key])
         let drop = slotIndex == 0 ? plan?.drop : nil
         let slotRemaining = times.map { plan?.remaining(at: $0, index: slotIndex) ?? 0 }
         let wrapper = layers.preview
@@ -285,9 +280,8 @@ extension MacOSWorkspaceVisualAdapter {
             } else {
                 layers.shift = StripSlotShift(
                     slot: geom, fromCenterY: centerY + plan.offset(at: 0, index: slotIndex),
-                    previousSlot: drop == nil && pin == nil ? oldSlots[slot.key] : nil,
-                    previousProjection: model.shiftOrigins[slot.key]?.projection ?? .identity,
-                    pinnedSlot: pin)
+                    previousSlot: drop == nil ? oldSlots[slot.key] : nil,
+                    previousProjection: model.shiftOrigins[slot.key]?.projection ?? .identity)
             }
         }
         // A linked card can move even if its own target did not change.
@@ -312,7 +306,7 @@ extension MacOSWorkspaceVisualAdapter {
         } else {
             wrapper.addSublayer(item)
         }
-        let card = StripSlotCard(geom: geom, centerY: centerY, wasVisible: wasVisible, drop: drop,
+        let card = StripSlotCard(geom: geom, wasVisible: wasVisible, drop: drop,
                                  slotRemaining: slotRemaining, wrapper: wrapper, item: item, poses: poses,
                                  projections: projections)
         return (card, layers)
@@ -323,7 +317,7 @@ extension MacOSWorkspaceVisualAdapter {
         let (geom, wrapper, slotRemaining, projections) = (card.geom, card.wrapper, card.slotRemaining, card.projections)
         let (plan, resume, previousLayers, oldDecorationScales) =
             (pass.plan, pass.resume, pass.previousLayers, pass.oldDecorationScales)
-        let rankScale = StageStripMath.decorationScale(at: geom.index)
+        let rankScale = geom.decorationScale
         let initial = resume ? previousLayers[slot.key]?.initialScale : oldDecorationScales[slot.key]
         let startScale = plan == nil ? rankScale : initial ?? rankScale
         layers.initialScale = startScale
@@ -534,7 +528,7 @@ extension MacOSWorkspaceVisualAdapter {
 
     private func finishStripSlot(_ slot: StripSlotLayout, card: StripSlotCard, layers: StripSlotLayers,
                                  pass: inout StripRenderPass) {
-        let (wrapper, item, wasVisible, drop, centerY) = (card.wrapper, card.item, card.wasVisible, card.drop, card.centerY)
+        let (wrapper, item, wasVisible, drop) = (card.wrapper, card.item, card.wasVisible, card.drop)
         let (now, previousFadeStarts) = (pass.now, pass.previousFadeStarts)
         pass.renderedPreviews.append(wrapper)
         pass.renderedIcons.append(layers.foreground)
@@ -549,7 +543,6 @@ extension MacOSWorkspaceVisualAdapter {
                 fadeSlotDecorations(slot.key, startingAt: start)
             }
         }
-        slotCenterYs[slot.key] = centerY
     }
 
     private func placeStageLetters(_ pass: inout StripRenderPass) {
@@ -585,7 +578,7 @@ extension MacOSWorkspaceVisualAdapter {
     /// Returns when the layers were published, for the timing log.
     private func publishStripPass(_ pass: inout StripRenderPass, root: CALayer) -> CFTimeInterval {
         let (layout, plan, dropInKey, now) = (pass.layout, pass.plan, pass.dropInKey, pass.now)
-        let (previousShift, awaitingAttachment, inheritedDrop) = (pass.previousShift, pass.awaitingAttachment, pass.inheritedDrop)
+        let (previousShift, inheritedDrop) = (pass.previousShift, pass.inheritedDrop)
         let (renderedPreviews, renderedIcons, dropLayers) = (pass.renderedPreviews, pass.renderedIcons, pass.dropLayers)
         let (newDecorations, pending) = (pass.newDecorations, pass.pending)
         let impact = dropInKey == nil ? nil : plan?.drop.map {
@@ -597,7 +590,7 @@ extension MacOSWorkspaceVisualAdapter {
         root.sublayers = [trailingClickCatcher, clickCatcher] + renderedPreviews + renderedIcons
         let publish = CACurrentMediaTime()
         let keyStart = activeShift?.publish(at: publish, sampledAt: now, previous: previousShift,
-                                            awaitingAttachment: awaitingAttachment || inheritedDrop) ?? now
+                                            inheritedDrop: inheritedDrop) ?? now
         letterStart = keyStart
         // When the strip shrinks, cards still move through the old band; a click there must not reach the desktop.
         holdClickBand(previousBand, until: pending.map { keyStart + $0.2.duration }.max())
@@ -621,10 +614,10 @@ extension MacOSWorkspaceVisualAdapter {
             layer.add(animation, forKey: path)
         }
         for layers in slotLayers.values { layers.mirrorAnimation(forKey: "position.y") }
-        if let key = dropInKey, let drop = plan?.drop, let motion = impact, let slot = layout.slot(forKey: key) {
-            let landing = LandingSway(motion: motion, start: shiftStart + drop.duration, slot: slot.geometry.screenQuad)
+        if let key = dropInKey, let drop = plan?.drop, let motion = impact, layout.slots.first?.key == key {
+            let landing = LandingSway(motion: motion, start: shiftStart + drop.duration)
             dropInLanding = landing
-            animateStripLanding(key, landing: landing)
+            animateStripLanding(landing: landing)
         }
         return publish
     }
