@@ -123,6 +123,8 @@ final class MacOSWorkspaceVisualAdapter {
         let scale: CGFloat
         let shadows: Bool
         let animated: Bool
+        let iconsFollowWindows: Bool
+        let snapshotsEnabled: Bool
     }
     var renderedStyle: StripStyle?
     var thumbnails: [WindowID: (content: CALayer, scale: CGFloat)] = [:]
@@ -137,6 +139,8 @@ final class MacOSWorkspaceVisualAdapter {
         let bitmap: CGImage
         let visibleUnitRect: CGRect
         let applicationURL: URL?
+        var artwork: WindowIconArtwork?
+        var framed = false
     }
 
     var previewApplicationIcons: [ProcessID: PreviewApplicationIcon] = [:]

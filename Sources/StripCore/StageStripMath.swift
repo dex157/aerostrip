@@ -134,6 +134,8 @@ public enum StripAlignment: String, Equatable, Sendable { case center, top, bott
 
 public struct StripMetrics: Equatable, Sendable {
     public var alignment: StripAlignment = .center
+    /// Minimum projected space for a window's icon. Zero keeps screenshot proportions.
+    package var minimumWindowSide: CGFloat = 0
     /// Gap between the column and the panel edge it is pinned to.
     public var alignmentMargin: CGFloat = 16
     public static let workspacePreview = workspacePreview(sizePercent: 100, spacing: 16)

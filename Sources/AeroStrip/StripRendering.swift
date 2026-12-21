@@ -31,7 +31,7 @@ private struct StripRenderPass {
 
     let model: StripRenderModel
     let layout: StripLayout
-    let animated: Bool
+    let style: MacOSWorkspaceVisualAdapter.StripStyle
     let baseline: StripRenderBaseline
     let size: CGSize
     let scale: CGFloat
@@ -80,6 +80,7 @@ private struct StripSlotCard {
     let slotRemaining: [CGFloat]
     let wrapper: CALayer
     let item: CALayer
+    let fills: [WindowID: CALayer]
     let poses: [(offsetY: CGFloat, projection: StripProjection)]
     let projections: [StripProjection]
 }
@@ -94,11 +95,84 @@ private struct StripSlotScales {
 
 private typealias IconRow = (origin: CGPoint, step: CGVector, panelWidth: CGFloat)
 
+/// Adjacent tiles get separate centers. Windows that substantially overlap, including
+/// the leaves of an accordion, share one row above the stack in desktop order.
+func windowIconGroups(_ frames: [CGRect]) -> [[Int]] {
+    var groups: [[Int]] = []
+    for i in frames.indices {
+        let frame = frames[i]
+        var group = [i]
+        for j in groups.indices.reversed() {
+            let overlaps = groups[j].contains { k in
+                let other = frames[k]
+                let common = frame.intersection(other)
+                return common.width >= max(frame.width, other.width) / 2
+                    && common.height >= max(frame.height, other.height) / 2
+            }
+            if overlaps { group += groups.remove(at: j) }
+        }
+        groups.append(group.sorted())
+    }
+    return groups
+}
+
+/// Positions in icon steps from the bottom left, independent of the strip's screen edge.
+/// A window spanning a split is centered alongside the smaller windows.
+func windowIconPositions(_ framesAX: [CGRect]) -> [CGPoint] {
+    var positions = Array(repeating: CGPoint.zero, count: framesAX.count)
+    func arrange(_ indices: [Int]) -> CGSize {
+        guard indices.count > 1 else { return CGSize(width: 1, height: 1) }
+        for horizontal in [true, false] {
+            func start(_ i: Int) -> CGFloat { horizontal ? framesAX[i].minX : -framesAX[i].maxY }
+            func end(_ i: Int) -> CGFloat { horizontal ? framesAX[i].maxX : -framesAX[i].minY }
+            let sorted = indices.sorted { start($0) < start($1) }
+            var boundary = end(sorted[0])
+            for split in 1..<sorted.count {
+                if boundary <= start(sorted[split]) {
+                    let first = Array(sorted[..<split]), second = Array(sorted[split...])
+                    let a = arrange(first), b = arrange(second)
+                    let size = horizontal ? CGSize(width: a.width + b.width, height: max(a.height, b.height))
+                                          : CGSize(width: max(a.width, b.width), height: a.height + b.height)
+                    for i in first {
+                        if horizontal { positions[i].y += (size.height - a.height) / 2 }
+                        else { positions[i].x += (size.width - a.width) / 2 }
+                    }
+                    for i in second {
+                        positions[i].x += horizontal ? a.width : (size.width - b.width) / 2
+                        positions[i].y += horizontal ? (size.height - b.height) / 2 : a.height
+                    }
+                    return size
+                }
+                boundary = max(boundary, end(sorted[split]))
+            }
+        }
+        // Pack an accordion more tightly than adjacent tiles. Coincident windows keep a row.
+        let centers = indices.reduce(CGRect.null) { bounds, i in
+            bounds.union(CGRect(x: framesAX[i].midX, y: framesAX[i].midY, width: 0, height: 0))
+        }
+        let vertical = centers.height > centers.width
+        let pitch: CGFloat = centers.size == .zero ? 1 : 0.65
+        let sorted = indices.sorted {
+            vertical ? framesAX[$0].midY > framesAX[$1].midY : framesAX[$0].midX < framesAX[$1].midX
+        }
+        for (step, i) in sorted.enumerated() {
+            let offset = CGFloat(step) * pitch
+            positions[i] = vertical ? CGPoint(x: 0, y: offset) : CGPoint(x: offset, y: 0)
+        }
+        let span = 1 + CGFloat(indices.count - 1) * pitch
+        return vertical ? CGSize(width: 1, height: span) : CGSize(width: span, height: 1)
+    }
+    _ = arrange(Array(framesAX.indices))
+    return positions
+}
+
 /// A card's application icons, their dock badges and the row poses they follow.
 private struct StripIconRowPlan {
     let icons: [MacOSWorkspaceVisualAdapter.PreviewApplicationIcon]
     let badges: [(image: CGImage, size: CGSize, visibleUnitRect: CGRect)?]
-    let iconSide: CGFloat
+    let decorationScale: CGFloat
+    let positions: [CGPoint]
+    let verticalStep: CGFloat
     let badgeWidths: [CGFloat]
     let row: IconRow?
     let movingRows: [IconRow]
@@ -107,14 +181,15 @@ private struct StripIconRowPlan {
 }
 
 extension MacOSWorkspaceVisualAdapter {
-    func renderStrip(_ model: StripRenderModel, layout: StripLayout) {
+    func renderStrip(_ model: StripRenderModel, layout: StripLayout, iconsFollowWindows: Bool, snapshotsEnabled: Bool) {
         guard let panel, let root = panel.contentView?.layer else { return }
         let began = CACurrentMediaTime()
         let animated = settings.stripAnimationsEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let style = StripStyle(scale: panel.backingScaleFactor, shadows: settings.stripShadowsEnabled, animated: animated)
+        let style = StripStyle(scale: panel.backingScaleFactor, shadows: settings.stripShadowsEnabled, animated: animated,
+                               iconsFollowWindows: iconsFollowWindows, snapshotsEnabled: snapshotsEnabled)
         if renderedStyle == style, self.layout == layout, model.shiftPlan == nil, model.dropInStageKey == nil,
            slotLayers.values.allSatisfy({ $0.opacity == 1 }) {
-            refreshThumbnails()
+            if snapshotsEnabled { refreshThumbnails() }
             return
         }
         let baseline = captureStripBaseline(model, layout: layout, style: style, animated: animated)
@@ -122,7 +197,7 @@ extension MacOSWorkspaceVisualAdapter {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        var pass = beginStripPass(model, layout: layout, panel: panel, style: style, animated: animated, baseline: baseline)
+        var pass = beginStripPass(model, layout: layout, panel: panel, style: style, baseline: baseline)
         for (slotIndex, slot) in layout.slots.enumerated() {
             renderStripSlot(slot, at: slotIndex, pass: &pass)
         }
@@ -178,7 +253,7 @@ extension MacOSWorkspaceVisualAdapter {
     }
 
     private func beginStripPass(_ model: StripRenderModel, layout: StripLayout, panel: NSPanel, style: StripStyle,
-                                animated: Bool, baseline: StripRenderBaseline) -> StripRenderPass {
+                                baseline: StripRenderBaseline) -> StripRenderPass {
         let (resume, elapsed, shiftDuration) = (baseline.resume, baseline.elapsed, baseline.shiftDuration)
         let dropInKey = baseline.dropInKey
         // A superseded fall must not hit the remaining cards. Once contact has happened,
@@ -194,8 +269,10 @@ extension MacOSWorkspaceVisualAdapter {
         let size = model.panelFrameAppKit.size
         let scale = panel.backingScaleFactor
         if scale != style.scale { renderedStyle = nil }
-        let decorationScale = max(1.12, layout.previewSizeScale)
-        let rasterScale = scale * decorationScale
+        let baseScale = max(1.12, layout.previewSizeScale)
+        let rasterScale = scale * baseScale
+        // Keep the 20 pt workspace label below 40% of the card height on compact strips.
+        let decorationScale = min(baseScale, layout.previewSizeScale * 2.5)
         // Sample the shift curve once for the card, shear, and decorations.
         let shiftSteps = shiftDuration > 0 ? max(16, Int((shiftDuration * 120).rounded(.up))) : 0
         let plan = activeShift?.plan
@@ -214,7 +291,8 @@ extension MacOSWorkspaceVisualAdapter {
         let letterTimes = times.isEmpty ? [0.0] : times.map { $0 - elapsed }
         let shiftTiming = CAMediaTimingFunction(name: .linear)
         return StripRenderPass(
-            model: model, layout: layout, animated: animated, baseline: baseline, size: size,
+            model: model, layout: layout, style: style,
+            baseline: baseline, size: size,
             scale: scale, decorationScale: decorationScale, rasterScale: rasterScale, plan: plan,
             inheritedDrop: inheritedDrop, times: times, keyTimes: keyTimes, letterTimes: letterTimes,
             shiftTiming: shiftTiming, iconFrames: Array(repeating: [StripRenderPass.SlotIcon](), count: times.count + 1))
@@ -225,8 +303,23 @@ extension MacOSWorkspaceVisualAdapter {
         var layers: StripSlotLayers
         (card, layers) = makeStripSlotCard(slot, at: slotIndex, pass: &pass)
         let scales = addSlotDecorationGroups(slot, card: card, layers: &layers, pass: &pass)
-        let iconRow = layOutSlotIconRow(slot, card: card, scales: scales, layers: &layers, pass: pass)
-        addSlotIcons(at: slotIndex, card: card, scales: scales, iconRow: iconRow, layers: layers, pass: &pass)
+        var badged: Set<URL> = []
+        func addRow(_ windows: [StripWindowLayout]?) {
+            let iconRow = layOutSlotIconRow(slot, windows: windows, badged: &badged,
+                                           card: card, scales: scales, layers: &layers, pass: pass)
+            if !pass.style.snapshotsEnabled, let windows {
+                fillWindows(windows, card: card, icons: iconRow, rankScale: scales.rankScale)
+            }
+            addSlotIcons(at: slotIndex, card: card, scales: scales, iconRow: iconRow, layers: layers, pass: &pass)
+        }
+        if pass.style.snapshotsEnabled {
+            addRow(pass.style.iconsFollowWindows ? Array(slot.windowsInDesktopOrder.prefix(4)) : nil)
+        } else {
+            let windows = slot.windowsInDesktopOrder
+            for group in windowIconGroups(windows.map(\.frameAX)) {
+                addRow(group.map { windows[$0] })
+            }
+        }
         addSlotTitle(slot, at: slotIndex, card: card, scales: scales, layers: layers, pass: &pass)
         finishStripSlot(slot, card: card, layers: layers, pass: &pass)
     }
@@ -259,15 +352,14 @@ extension MacOSWorkspaceVisualAdapter {
         item.bounds = CGRect(origin: .zero, size: geom.itemSize)
         item.position = .zero
         item.transform = geom.homography.caTransform3D
-        // The backing layer shows gaps between the card's windows as part of the card.
-        item.backgroundColor = NSColor(white: 0.06, alpha: 0.16).cgColor
+        // Keep the gaps between screenshots on the card, but let icon corners expose the desktop.
+        if pass.style.snapshotsEnabled { item.backgroundColor = NSColor(white: 0.06, alpha: 0.16).cgColor }
 
-        for w in slot.windows {
-            item.addSublayer(makeWindowLayer(
-                image: store.thumbnailImage(for: w.id, matching: w.frameAX.size), rect: w.itemRect, scale: scale,
-                clippedTo: item.bounds, thumbnailID: w.id,
-                windowScale: w.itemRect.width / max(1, w.frameAX.width)
-            ))
+        var fills: [WindowID: CALayer] = [:]
+        for window in slot.windows {
+            let fill = pass.style.snapshotsEnabled ? nil : CALayer()
+            fills[window.id] = fill
+            item.addSublayer(makeWindowLayer(window, scale: scale, clippedTo: item.bounds, fill: fill))
         }
 
         if let plan {
@@ -307,7 +399,7 @@ extension MacOSWorkspaceVisualAdapter {
             wrapper.addSublayer(item)
         }
         let card = StripSlotCard(geom: geom, wasVisible: wasVisible, drop: drop,
-                                 slotRemaining: slotRemaining, wrapper: wrapper, item: item, poses: poses,
+                                 slotRemaining: slotRemaining, wrapper: wrapper, item: item, fills: fills, poses: poses,
                                  projections: projections)
         return (card, layers)
     }
@@ -347,29 +439,136 @@ extension MacOSWorkspaceVisualAdapter {
                                movingAnchors: movingAnchors)
     }
 
-    private func layOutSlotIconRow(_ slot: StripSlotLayout, card: StripSlotCard, scales: StripSlotScales,
+    /// One continuous backdrop for the whole accordion, including its exposed edges.
+    private func fillWindows(_ windows: [StripWindowLayout], card: StripSlotCard, icons: StripIconRowPlan,
+                             rankScale: CGFloat) {
+        guard let row = icons.row, !icons.icons.isEmpty, let first = windows.first,
+              let scale = card.fills[first.id]?.contentsScale else { return }
+        let colors = icons.icons.map { $0.artwork?.background ?? Self.thumbnailPlaceholder }
+        for window in windows { card.fills[window.id]?.backgroundColor = colors[0] }
+        guard colors.dropFirst().contains(where: { $0 != colors[0] }) else { return }
+
+        let area = windows.reduce(CGRect.null) { $0.union($1.itemRect) }
+        guard !area.isEmpty, let context = CGContext(
+            data: nil, width: Int(ceil(area.width * scale)), height: Int(ceil(area.height * scale)),
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return }
+        context.scaleBy(x: CGFloat(context.width) / area.width, y: CGFloat(context.height) / area.height)
+        context.translateBy(x: -area.minX, y: -area.minY)
+        context.setFillColor(colors[0])
+        context.fill(area)
+        func polygon(_ points: [CGPoint], _ color: CGColor) {
+            context.setFillColor(color)
+            context.addLines(between: points)
+            context.fillPath()
+        }
+        // The card sides are vertical, so invert the horizontal projection at each
+        // midpoint between marks. The two translucent triangles form a bevel.
+        let h = card.geom.homography
+        let step = area.width * row.step.dx * rankScale / max(1, first.hitRect.width)
+        let skew = min(0.23 * step, area.height * 0.12)
+        for i in 1..<colors.count where colors[i] != colors[i - 1] {
+            let x = (row.origin.x + (CGFloat(i) - 0.5) * row.step.dx) * rankScale
+            let split = h.width * (x - h.c) / (h.a - x * h.g)
+            let top = CGPoint(x: split + skew, y: area.maxY)
+            let bottom = CGPoint(x: split - skew, y: area.minY)
+            polygon([bottom, top, CGPoint(x: area.maxX, y: area.maxY), CGPoint(x: area.maxX, y: area.minY)], colors[i])
+            context.setAlpha(0.45)
+            polygon([bottom, top, CGPoint(x: split - skew * 0.3, y: area.maxY)], colors[i])
+            polygon([bottom, top, CGPoint(x: split + skew * 0.3, y: area.minY)], colors[i - 1])
+            context.setAlpha(1)
+        }
+        guard let image = context.makeImage() else { return }
+        for window in windows {
+            guard let fill = card.fills[window.id] else { continue }
+            let rect = window.itemRect
+            fill.contents = image
+            fill.contentsRect = CGRect(x: (rect.minX - area.minX) / area.width, y: (area.maxY - rect.maxY) / area.height,
+                                       width: rect.width / area.width, height: rect.height / area.height)
+        }
+    }
+
+    /// Keep icons and counters upright while their centers follow the projected window.
+    private func centeredIconRow(in rect: CGRect, count: Int, card: StripSlotCard, scales: StripSlotScales,
+                                 pass: StripRenderPass) -> (scale: CGFloat, row: IconRow, moving: [IconRow]) {
+        let project = card.geom.homography.apply
+        let center = project(CGPoint(x: rect.midX, y: rect.midY))
+        let left = project(CGPoint(x: rect.minX, y: rect.midY))
+        let right = project(CGPoint(x: rect.maxX, y: rect.midY))
+        let top = project(CGPoint(x: rect.midX, y: rect.maxY))
+        let bottom = project(CGPoint(x: rect.midX, y: rect.minY))
+        // The two halves of a window have different widths in perspective.
+        let width = 2 * min(center.x - left.x, right.x - center.x) / scales.rankScale
+        let height = (top.y - bottom.y) / scales.rankScale
+        let intervals = CGFloat(max(0, count - 1))
+        let scale = min(pass.decorationScale, height / (iconSize + 4), width / (iconSize + 4 + intervals * iconSize * 0.82))
+        let spacing = min(iconSize * scale, (width - (iconSize + 4) * scale) / max(1, intervals))
+        func pose(_ projection: StripProjection, _ rank: CGFloat) -> IconRow {
+            let point = projection.apply(center)
+            let a = projection.apply(left), b = projection.apply(right)
+            let slope = (b.y - a.y) / max(1, b.x - a.x)
+            let step = CGVector(dx: spacing, dy: spacing * slope)
+            let origin = CGPoint(x: point.x / rank - intervals * step.dx / 2,
+                                 y: point.y / rank - intervals * step.dy / 2)
+            return (origin, step, pass.size.width / rank)
+        }
+        return (scale, pose(.identity, scales.rankScale), zip(card.projections, scales.movingScales).map(pose))
+    }
+
+    private func layOutSlotIconRow(_ slot: StripSlotLayout, windows: [StripWindowLayout]?, badged: inout Set<URL>,
+                                   card: StripSlotCard, scales: StripSlotScales,
                                    layers: inout StripSlotLayers, pass: StripRenderPass) -> StripIconRowPlan {
-        let (model, size, rasterScale, decorationScale) = (pass.model, pass.size, pass.rasterScale, pass.decorationScale)
+        let (model, size, rasterScale) = (pass.model, pass.size, pass.rasterScale)
         let (canAnimate, resume, previousLayers) = (pass.canAnimate, pass.resume, pass.previousLayers)
         let (now, letterTimes, wasVisible, drop) = (pass.now, pass.letterTimes, card.wasVisible, card.drop)
         let (rankScale, movingScales, anchors, movingAnchors) =
             (scales.rankScale, scales.movingScales, scales.anchors, scales.movingAnchors)
-        let pids = slot.applicationPIDsInDesktopOrder.prefix(4)
-        let icons = pids.compactMap { previewApplicationIcon(for: $0, scale: rasterScale) }
+        let pids = windows?.map(\.pid) ?? Array(slot.applicationPIDsInDesktopOrder.prefix(4))
+        var frames: [CGRect] = []
+        let icons = pids.enumerated().compactMap { index, pid -> PreviewApplicationIcon? in
+            guard let icon = previewApplicationIcon(for: pid, scale: rasterScale, framed: !pass.style.snapshotsEnabled) else { return nil }
+            if let windows { frames.append(windows[index].frameAX) }
+            return icon
+        }
         if icons.count != pids.count || icons.contains(where: { $0.scale != rasterScale }) {
             renderedStyle = nil // retry missing resources
         }
         let badges = icons.map { icon in
-            icon.applicationURL.flatMap { dockBadges.label(for: $0) }.flatMap {
+            icon.applicationURL.flatMap { url in
+                windows == nil || badged.insert(url).inserted ? dockBadges.label(for: url) : nil
+            }.flatMap {
                 Self.makeBadgeImage(text: $0, scale: rasterScale, isDockBadge: true)
             }
         }
-        let iconSide = iconSize * decorationScale
-        let spacing = (icons.count >= 4 ? 19 : iconStep) * decorationScale
         let badgeWidths = badges.compactMap { $0?.size.width }
+        if !pass.style.snapshotsEnabled, let windows {
+            let bounds = windows.reduce(CGRect.null) { $0.union($1.itemRect) }
+            let line = centeredIconRow(in: bounds, count: icons.count, card: card, scales: scales, pass: pass)
+            return StripIconRowPlan(icons: icons, badges: badges, decorationScale: line.scale,
+                                    positions: icons.indices.map { CGPoint(x: $0, y: 0) },
+                                    verticalStep: 0, badgeWidths: badgeWidths, row: line.row,
+                                    movingRows: line.moving, spacedRows: line.moving, rowTimes: nil)
+        }
+        var positions = windows == nil ? icons.indices.map { CGPoint(x: $0, y: 0) } : windowIconPositions(frames)
+        let columns = positions.map(\.x).max() ?? 0
+        let rows = positions.map(\.y).max() ?? 0
+        if !model.onLeft {
+            for i in positions.indices { positions[i].x = columns - positions[i].x }
+        }
+        let step = icons.count >= 4 ? 19 : iconStep
+        var decorationScale = pass.decorationScale
+        if rows > 0 {
+            // Reserve half the title plus a gap. The bottom icon is lifted by half its side minus 4,
+            // and its counter extends 1 point above the icon.
+            let room = card.geom.itemSize.height / rankScale - 14 * decorationScale
+            decorationScale = min(decorationScale, max(0.65, room / (iconSize - 3 + rows * step)))
+        }
+        let iconSide = iconSize * decorationScale
+        let spacing = step * decorationScale
         let labelSpacing = badgeWidths.count > 1 ? ((badgeWidths.max() ?? 0) + 2) * decorationScale : 0
         let minHorizontal = max(iconSide / 3, labelSpacing)
-        let intervals = CGFloat(max(1, icons.count - 1))
+        let intervals = max(1, columns)
         func iconRow(_ anchors: StripDecorationAnchors, scale: CGFloat, minimum: CGFloat) -> IconRow? {
             guard let corner = anchors.iconCenter(distance: (iconSize / 2 - 7) * decorationScale,
                                                   lift: (iconSize / 2 - 4) * decorationScale) else { return nil }
@@ -407,15 +606,16 @@ extension MacOSWorkspaceVisualAdapter {
                 }
             }
         }
-        return StripIconRowPlan(icons: icons, badges: badges, iconSide: iconSide, badgeWidths: badgeWidths, row: row,
+        return StripIconRowPlan(icons: icons, badges: badges, decorationScale: decorationScale, positions: positions,
+                                verticalStep: spacing, badgeWidths: badgeWidths, row: row,
                                 movingRows: movingRows, spacedRows: spacedRows, rowTimes: rowTimes)
     }
 
     private func addSlotIcons(at slotIndex: Int, card: StripSlotCard, scales: StripSlotScales, iconRow: StripIconRowPlan,
                               layers: StripSlotLayers, pass: inout StripRenderPass) {
-        let (model, scale, decorationScale, poses) = (pass.model, pass.scale, pass.decorationScale, card.poses)
+        let (scale, decorationScale, poses) = (pass.scale, iconRow.decorationScale, card.poses)
         let (rankScale, movingScales) = (scales.rankScale, scales.movingScales)
-        let (icons, badges, iconSide, badgeWidths) = (iconRow.icons, iconRow.badges, iconRow.iconSide, iconRow.badgeWidths)
+        let (icons, badges, iconSide) = (iconRow.icons, iconRow.badges, iconSize * decorationScale)
         let (row, movingRows, spacedRows, rowTimes) = (iconRow.row, iconRow.movingRows, iconRow.spacedRows, iconRow.rowTimes)
         func placeIcon(_ layer: CALayer, ink: CGRect, at center: (IconRow) -> CGPoint, row: IconRow) {
             layer.position = center(row)
@@ -431,30 +631,43 @@ extension MacOSWorkspaceVisualAdapter {
                 pass.iconFrames[frame].append((slotIndex, rect.offsetBy(dx: 0, dy: offset)))
             }
         }
-        // Several long unread counts can exceed the panel even though their icons fit.
+        // Counters on different rows can share a column. Fit each pair along either axis.
         let labeled = badges.indices.filter { badges[$0] != nil }
-        let nearest = zip(labeled, labeled.dropFirst()).map { $1 - $0 }.min()
-        var unreadScale = decorationScale
-        if let row, let nearest, let widest = badgeWidths.max() {
-            let minStep = movingRows.reduce(abs(row.step.dx)) { min($0, abs($1.step.dx)) }
-            unreadScale = min(unreadScale, minStep * CGFloat(nearest) / (widest + 2))
+        let badgeWidth = iconRow.badgeWidths.max() ?? 0
+        let badgeHeight = badges.compactMap { $0?.size.height }.max() ?? 0
+        func badgeScale(_ row: IconRow) -> CGFloat {
+            var result = decorationScale
+            for (index, i) in labeled.enumerated() {
+                for j in labeled.dropFirst(index + 1) {
+                    let a = iconRow.positions[i], b = iconRow.positions[j]
+                    let dx = (a.x - b.x) * row.step.dx
+                    let dy = a.y == b.y ? 0 : (a.x - b.x) * row.step.dy + (a.y - b.y) * iconRow.verticalStep
+                    result = min(result, max(abs(dx) / (badgeWidth + 2), abs(dy) / (badgeHeight + 2)))
+                }
+            }
+            return result
         }
+        guard let row else { return }
+        let unreadScale = labeled.count < 2 ? decorationScale : movingRows.reduce(badgeScale(row)) { min($0, badgeScale($1)) }
         for (k, icon) in icons.enumerated() {
-            guard let row else { continue }
-            let indexFromEdge = CGFloat(model.onLeft ? k : icons.count - 1 - k)
+            let position = iconRow.positions[k]
             func iconCenter(_ row: IconRow) -> CGPoint {
-                CGPoint(x: row.origin.x + indexFromEdge * row.step.dx, y: row.origin.y + indexFromEdge * row.step.dy)
+                CGPoint(x: row.origin.x + position.x * row.step.dx,
+                        y: row.origin.y + position.x * row.step.dy + position.y * iconRow.verticalStep)
             }
             let layer = CALayer()
-            layer.bounds = CGRect(x: 0, y: 0, width: iconSide, height: iconSide)
-            layer.contents = icon.bitmap
+            let artwork = pass.style.snapshotsEnabled ? nil : icon.artwork
+            let side = artwork == nil ? iconSide : iconSide * 0.70
+            layer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            layer.contents = artwork?.mark ?? icon.bitmap
+            layer.contentsGravity = .resizeAspect
             layer.contentsScale = scale
             layer.zPosition = CGFloat(icons.count - k)
-            layer.shadowOpacity = settings.stripShadowsEnabled ? Self.stripShadowOpacity : 0
+            layer.shadowOpacity = settings.stripShadowsEnabled && artwork?.isNearWhite != true ? Self.stripShadowOpacity : 0
             layer.shadowRadius = 3 * decorationScale
             layer.shadowOffset = CGSize(width: 0, height: -decorationScale)
             layers.icons.addSublayer(layer)
-            let iconInk = icon.visibleUnitRect.applying(CGAffineTransform(scaleX: iconSide, y: iconSide))
+            let iconInk = artwork == nil ? icon.visibleUnitRect.applying(CGAffineTransform(scaleX: side, y: side)) : layer.bounds
             placeIcon(layer, ink: iconInk, at: iconCenter, row: row)
 
             if let badge = badges[k] {
@@ -471,16 +684,15 @@ extension MacOSWorkspaceVisualAdapter {
                 badgeLayer.bounds = CGRect(origin: .zero, size: badgeSize)
                 badgeLayer.contents = badge.image
                 badgeLayer.contentsScale = scale
-                badgeLayer.zPosition = 5
+                badgeLayer.zPosition = CGFloat(pass.layout.slots[slotIndex].windows.count + 1)
                 badgeLayer.shadowOpacity = settings.stripShadowsEnabled ? Self.stripShadowOpacity : 0
                 badgeLayer.shadowRadius = 1.5 * unreadScale
                 badgeLayer.shadowOffset = .zero
                 layers.icons.addSublayer(badgeLayer)
                 let ink = badge.visibleUnitRect.applying(CGAffineTransform(scaleX: badgeSize.width, y: badgeSize.height))
                 placeIcon(badgeLayer, ink: ink, at: badgeCenter, row: row)
-                if let rowTimes, let nearest, let widest = badgeWidths.max() {
-                    let needed = (widest + 2) * unreadScale
-                    let scales = spacedRows.map { min(1, abs($0.step.dx) * CGFloat(nearest) / needed) }
+                if let rowTimes, labeled.count > 1 {
+                    let scales = spacedRows.map { min(1, badgeScale($0) / unreadScale) }
                     if scales.contains(where: { $0 < 1 }) {
                         pass.animateShift(badgeLayer, keyPath: "transform.scale",
                                           values: scales.map { NSNumber(value: Double($0)) }, timeline: rowTimes)
@@ -546,7 +758,7 @@ extension MacOSWorkspaceVisualAdapter {
     }
 
     private func placeStageLetters(_ pass: inout StripRenderPass) {
-        let (layout, animated, letterTimes, previousLetters) = (pass.layout, pass.animated, pass.letterTimes, pass.previousLetters)
+        let (layout, animated, letterTimes, previousLetters) = (pass.layout, pass.style.animated, pass.letterTimes, pass.previousLetters)
         for (slotIndex, label, ink, poses) in pass.labels {
             let key = layout.slots[slotIndex].key
             // Icon geometry constrains the letter. Opacity stays with the

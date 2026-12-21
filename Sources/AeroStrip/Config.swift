@@ -9,6 +9,7 @@ struct AeroStripConfig: Equatable {
         var metrics = StripMetrics.workspacePreview(sizePercent: size / Self.fullCardHeight * 100, spacing: spacing,
                                                     perspectivePercent: perspective * 100)
         metrics.alignment = align
+        if !snapshotsEnabled { metrics.minimumWindowSide = 40 }
         // `marginY` already keeps the column off the top and bottom edges.
         metrics.alignmentMargin = 0
         return metrics
@@ -30,11 +31,12 @@ struct AeroStripConfig: Equatable {
     /// Card height at the default size: `StripMetrics.workspacePreview` makes the slot pitch
     /// 106 × 1.19 × scale plus the spacing.
     static let fullCardHeight: CGFloat = 106 * 1.19
-    static let sizeRange: ClosedRange<CGFloat> = (fullCardHeight * 0.6)...(fullCardHeight * 1.4)
+    static let sizeRange: ClosedRange<CGFloat> = 32...(fullCardHeight * 1.4)
     static let spacingRange: ClosedRange<CGFloat> = 0...48
     var shrink: StripShrink = .down
     var animations = true
     var shadows = true
+    var iconsFollowWindows = false
     var speed = 0.5
     var damping = 0.5
     /// 0 is half the default, 0.5 is the default, 1 is double, on a log scale.
@@ -48,6 +50,7 @@ struct AeroStripConfig: Equatable {
     static func scale<T: BinaryFloatingPoint>(_ t: T) -> T {
         T(pow(2.0, 2 * Double(min(max(t, 0), 1)) - 1))
     }
+    var snapshotsEnabled = true
     var snapshotInterval: TimeInterval = 3
 
     static let defaultText = """
@@ -66,7 +69,7 @@ struct AeroStripConfig: Equatable {
     # Gap above and below the strip, in points. With "top" or "bottom" it is the gap between the column
     # and that screen edge.
     margin-y = 16
-    # Height of the largest card, in points: 76…177.
+    # Height of the largest card, in points: 32…177.
     size = 126
     # Gap between cards, in points: 0…48.
     spacing = 16
@@ -76,6 +79,8 @@ struct AeroStripConfig: Equatable {
     shrink = "down"
     # Shadows under windows, app icons and badges.
     shadows = true
+    # Arrange up to four icons in the usual bottom corner to match the workspace's window layout.
+    icons-follow-windows = false
 
     [physics]
     # Spring physics of the strip: the card drop and the cards shifting.
@@ -88,6 +93,8 @@ struct AeroStripConfig: Equatable {
     damping = 0.5
 
     [snapshots]
+    # Set to false to skip capture and show window outlines with centered icons and Dock badges.
+    enabled = true
     # Refresh visible cards every N seconds (minimum 0.5). Set to 0 for capture on entry only.
     interval = 3
 
@@ -138,7 +145,7 @@ struct AeroStripConfig: Equatable {
             case "strip.margin-y":
                 if let v = number_, v >= 0 { config.marginY = v } else { warn(number, "margin-y: a number from 0") }
             case "strip.size":
-                if let v = number_ { config.size = min(max(v, sizeRange.lowerBound), sizeRange.upperBound) } else { warn(number, "size: a number 76…177") }
+                if let v = number_ { config.size = min(max(v, sizeRange.lowerBound), sizeRange.upperBound) } else { warn(number, "size: a number 32…177") }
             case "strip.spacing":
                 if let v = number_ { config.spacing = min(max(v, spacingRange.lowerBound), spacingRange.upperBound) } else { warn(number, "spacing: a number 0…48") }
             case "strip.perspective":
@@ -149,10 +156,14 @@ struct AeroStripConfig: Equatable {
                 if let v = bool { config.animations = v } else { warn(number, "enabled: true or false") }
             case "strip.shadows":
                 if let v = bool { config.shadows = v } else { warn(number, "shadows: true or false") }
+            case "strip.icons-follow-windows":
+                if let v = bool { config.iconsFollowWindows = v } else { warn(number, "icons-follow-windows: true or false") }
             case "physics.speed":
                 if let v = number_ { config.speed = min(max(v, 0), 1) } else { warn(number, "speed: a number 0…1") }
             case "physics.damping":
                 if let v = number_ { config.damping = min(max(v, 0), 1) } else { warn(number, "damping: a number 0…1") }
+            case "snapshots.enabled":
+                if let v = bool { config.snapshotsEnabled = v } else { warn(number, "enabled: true or false") }
             case "snapshots.interval":
                 if let v = number_, v.isFinite, v == 0 || v >= 0.5 { config.snapshotInterval = v }
                 else { warn(number, "interval: 0 or a number from 0.5") }

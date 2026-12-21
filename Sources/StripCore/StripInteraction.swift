@@ -3,6 +3,31 @@ import Foundation
 
 // MARK: - Strip layout
 
+/// Move shared tile boundaries together so a narrow window can borrow room from
+/// its neighbors. Overlapping windows can still share the same space.
+package func fitWindowEdges(_ spans: [ClosedRange<CGFloat>], minimum: CGFloat) -> [ClosedRange<CGFloat>] {
+    guard minimum > 0, spans.contains(where: { $0.upperBound - $0.lowerBound < minimum }) else { return spans }
+    let edges = Set(spans.flatMap { [$0.lowerBound, $0.upperBound] }).sorted()
+    guard let first = edges.first, let last = edges.last, last > first else { return spans }
+    let starts = Dictionary(grouping: spans, by: \.lowerBound)
+    let ends = Dictionary(grouping: spans, by: \.upperBound)
+    // Reserve room from the left, retaining small gaps and accordion offsets.
+    var lower = [first: CGFloat.zero]
+    for (a, b) in zip(edges, edges.dropFirst()) {
+        let start = ends[b]?.compactMap { lower[$0.lowerBound] }.max()
+        lower[b] = max(lower[a]! + min(b - a, 2), start.map { $0 + minimum } ?? 0)
+    }
+    // If even equal tiles would not fit, shrink the minimum for all of them.
+    let scale = min(1, (last - first) / lower[last]!)
+    var placed = [last: last]
+    for (a, b) in zip(edges, edges.dropFirst()).reversed() {
+        let end = starts[a]?.compactMap { placed[$0.upperBound] }.min()
+        let limit = min(placed[b]! - min(b - a, 2) * scale, end.map { $0 - minimum * scale } ?? last)
+        placed[a] = max(first + lower[a]! * scale, min(a, limit))
+    }
+    return spans.map { placed[$0.lowerBound]!...placed[$0.upperBound]! }
+}
+
 /// Window in a strip slot, with its rectangle in the thumbnail plane and its projection onto the panel.
 public struct StripWindowLayout: Equatable, Sendable {
     public let id: WindowID
@@ -28,10 +53,13 @@ public struct StripSlotLayout: Equatable, Sendable {
 
     public var centerY: CGFloat { geometry.centerY }
 
+    package var windowsInDesktopOrder: [StripWindowLayout] {
+        windows.sorted { ($0.frameAX.minX, $0.frameAX.minY, $0.id) < ($1.frameAX.minX, $1.frameAX.minY, $1.id) }
+    }
+
     public var applicationPIDsInDesktopOrder: [ProcessID] {
-        let ordered = windows.sorted { ($0.frameAX.minX, $0.frameAX.minY, $0.id) < ($1.frameAX.minX, $1.frameAX.minY, $1.id) }
         var seen: Set<ProcessID> = []
-        return ordered.compactMap { seen.insert($0.pid).inserted ? $0.pid : nil }
+        return windowsInDesktopOrder.compactMap { seen.insert($0.pid).inserted ? $0.pid : nil }
     }
 
     public func contains(_ point: CGPoint, slop: CGSize = CGSize(width: 6, height: 6)) -> Bool {
@@ -87,15 +115,27 @@ public struct StripLayout: Equatable, Sendable {
                 return c.dropFirst().reduce(CGRect(origin: c[0], size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
             }
 
-            var union = CGRect.null
-            var windows: [StripWindowLayout] = []
-            for w in stage.windows {
-                let rect = CGRect(
+            var rects = stage.windows.map { w in
+                CGRect(
                     x: (w.frameAX.minX - contentRect.minX) / contentRect.width * geom.itemSize.width,
                     y: (contentRect.maxY - w.frameAX.maxY) / contentRect.height * geom.itemSize.height,
                     width: w.frameAX.width / contentRect.width * geom.itemSize.width,
                     height: w.frameAX.height / contentRect.height * geom.itemSize.height
                 )
+            }
+            if metrics.minimumWindowSide > 0, rects.count > 1 {
+                let side = metrics.minimumWindowSide * geom.decorationScale
+                let xs = fitWindowEdges(rects.map { $0.minX...$0.maxX },
+                                        minimum: side * itemBounds.width / max(1, projectBounds(itemBounds).width))
+                let ys = fitWindowEdges(rects.map { $0.minY...$0.maxY }, minimum: side)
+                rects = zip(xs, ys).map { x, y in
+                    CGRect(x: x.lowerBound, y: y.lowerBound, width: x.upperBound - x.lowerBound,
+                           height: y.upperBound - y.lowerBound)
+                }
+            }
+            var union = CGRect.null
+            var windows: [StripWindowLayout] = []
+            for (w, rect) in zip(stage.windows, rects) {
                 union = union.union(rect.intersection(itemBounds))
                 windows.append(StripWindowLayout(id: w.id, pid: w.pid, frameAX: w.frameAX, itemRect: rect, hitRect: projectBounds(rect)))
             }

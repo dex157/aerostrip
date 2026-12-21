@@ -68,8 +68,9 @@ final class AeroStripController: StripGestureActions {
     private func startSnapshotTimer() {
         snapshotTimer?.invalidate()
         periodicCapture = false
+        if !settings.config.snapshotsEnabled { Log.debug("preview", "Window capture disabled, showing framed icons") }
         // Keep polling geometry, missing snapshots and bindings even with periodic capture disabled.
-        let interval = settings.windowSnapshotInterval
+        let interval = settings.config.snapshotsEnabled ? settings.windowSnapshotInterval : 0
         snapshotTimer = Timer.scheduledTimer(withTimeInterval: interval > 0 ? interval : 3, repeats: true) { [weak self] _ in
             self?.periodicCapture = interval > 0
             self?.refresh()
@@ -122,7 +123,10 @@ final class AeroStripController: StripGestureActions {
         let old = settings.config
         settings.config = config
         Log.info("config", "reloaded \(AeroStripConfig.url.path)")
-        if old.snapshotInterval != config.snapshotInterval { startSnapshotTimer() }
+        if old.snapshotsEnabled && !config.snapshotsEnabled { capture.stop() }
+        if old.snapshotInterval != config.snapshotInterval || old.snapshotsEnabled != config.snapshotsEnabled {
+            startSnapshotTimer()
+        }
         if old.edge != config.edge || old.marginX != config.marginX || old.marginY != config.marginY || old.shadows != config.shadows
             || old.metrics != config.metrics || old.shrink != config.shrink {
             presenter.shrink = config.shrink
@@ -224,7 +228,8 @@ final class AeroStripController: StripGestureActions {
         }
 
         let orderChanged = !shown.elementsEqual(presenter.layout.slots) { $0.key == $1.key }
-        if dropIn == nil, !orderChanged, let remaining = visual.remainingStripShift, remaining > 0 {
+        if dropIn == nil, !orderChanged, visual.renderedStyle?.snapshotsEnabled == settings.config.snapshotsEnabled,
+           let remaining = visual.remainingStripShift, remaining > 0 {
             scheduleRender(after: remaining)
         } else {
             let (model, layout) = presenter.present(
@@ -233,10 +238,12 @@ final class AeroStripController: StripGestureActions {
                 physics: settings.motionPhysics, swayStrength: 1,
                 interaction: interaction
             )
-            visual.renderStrip(model, layout: layout)
+            visual.renderStrip(model, layout: layout, iconsFollowWindows: settings.config.iconsFollowWindows,
+                               snapshotsEnabled: settings.config.snapshotsEnabled)
             alignDecorationsToEdge()
         }
 
+        guard settings.config.snapshotsEnabled else { return }
         capture.update(shown, periodic: periodic) { [weak self] id in
             self?.visual.refreshThumbnails(for: id)
         }

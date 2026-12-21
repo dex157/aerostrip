@@ -11,6 +11,11 @@ final class WindowSnapshotStore {
         images[id]?.snapshot.thumbnailImage(matching: size)
     }
 
+    func clear() {
+        visible.removeAll()
+        images.removeAll()
+    }
+
     func prune(keeping windows: [AeroWindow]) {
         let owners = Dictionary(windows.map { ($0.id, $0.pid) }, uniquingKeysWith: { first, _ in first })
         images = images.filter { owners[$0.key] == $0.value.pid }
@@ -61,6 +66,14 @@ final class MacOSWindowCapture: @unchecked Sendable {
         self.store = store
     }
 
+    func stop() {
+        for task in captureTasks.values { task.cancel() }
+        captureTasks.removeAll()
+        timedOutWindow = nil
+        // A screenshot already in flight must not be published after capture is disabled.
+        store.clear()
+    }
+
     func update(_ stages: [StripRenderStage], periodic: Bool, onImage: @escaping (WindowID) -> Void) {
         let request = UUID()
         let targets = store.begin(request, stages: stages, periodic: periodic)
@@ -76,7 +89,7 @@ final class MacOSWindowCapture: @unchecked Sendable {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + min(Double(targets.count) * 0.2, 2.5), execute: deadline)
         captureTasks[request] = Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             var written = 0
             defer {
                 deadline.cancel()

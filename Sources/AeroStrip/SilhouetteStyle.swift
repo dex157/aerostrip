@@ -38,13 +38,13 @@ extension MacOSWorkspaceVisualAdapter {
         }
     }
 
-    func previewApplicationIcon(for pid: ProcessID, scale: CGFloat) -> PreviewApplicationIcon? {
+    func previewApplicationIcon(for pid: ProcessID, scale: CGFloat, framed: Bool) -> PreviewApplicationIcon? {
         let cached = previewApplicationIcons[pid]
-        if let cached, cached.scale == scale { return cached }
+        if let cached, cached.scale == scale, cached.framed == framed { return cached }
 
         let app = NSRunningApplication(processIdentifier: pid)
         let icon = app?.icon ?? app?.bundleURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
-        let pixels = max(1, Int(ceil(iconSize * scale)))
+        let pixels = max(framed ? 128 : 1, Int(ceil(iconSize * scale)))
         guard let icon, let context = CGContext(
             data: nil,
             width: pixels,
@@ -61,8 +61,10 @@ extension MacOSWorkspaceVisualAdapter {
         icon.draw(in: CGRect(x: 0, y: 0, width: pixels, height: pixels))
         NSGraphicsContext.restoreGraphicsState()
         guard let bitmap = context.makeImage() else { return cached }
-        let preview = PreviewApplicationIcon(scale: scale, bitmap: bitmap, visibleUnitRect: Self.visibleUnitRect(in: context),
-                                             applicationURL: app?.bundleURL)
+        let visible = Self.visibleUnitRect(in: context)
+        let preview = PreviewApplicationIcon(scale: scale, bitmap: bitmap, visibleUnitRect: visible, applicationURL: app?.bundleURL,
+                                             artwork: framed ? WindowIconArtwork.extract(from: context, visible: visible) : nil,
+                                             framed: framed)
         previewApplicationIcons[pid] = preview
         return preview
     }
@@ -99,8 +101,9 @@ extension MacOSWorkspaceVisualAdapter {
         }
     }
 
-    func makeWindowLayer(image: CGImage?, rect: CGRect, scale: CGFloat,
-                         clippedTo thumbnailBounds: CGRect, thumbnailID: WindowID, windowScale: CGFloat) -> CALayer {
+    func makeWindowLayer(_ window: StripWindowLayout, scale: CGFloat, clippedTo thumbnailBounds: CGRect,
+                         fill: CALayer?) -> CALayer {
+        let rect = window.itemRect
         let visibleRect = rect.intersection(thumbnailBounds)
         let shadow = CALayer()
         shadow.frame = rect
@@ -109,18 +112,28 @@ extension MacOSWorkspaceVisualAdapter {
         shadow.shadowOpacity = settings.stripShadowsEnabled ? Self.stripShadowOpacity : 0
         shadow.shadowRadius = 6
         shadow.shadowOffset = CGSize(width: -5, height: -2)
-        shadow.shadowPath = CGPath(roundedRect: localVisibleRect, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
-        let content = CALayer()
+        let radius = fill == nil ? cornerRadius : 8
+        shadow.shadowPath = CGPath(roundedRect: localVisibleRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let content: CALayer = fill ?? CALayer()
         content.frame = shadow.bounds
         content.masksToBounds = true
-        content.contentsGravity = .resize
         content.contentsScale = scale
-        content.minificationFilter = Self.snapshotMinificationFilter
-        thumbnails[thumbnailID] = (content, windowScale)
-        content.minificationFilterBias = Self.stripThumbnailMipBias
-        content.borderWidth = 0.5
-        content.borderColor = NSColor(white: 1, alpha: 0.15).cgColor
-        setThumbnail(image, on: content, scale: windowScale)
+        if fill == nil {
+            let windowScale = rect.width / max(1, window.frameAX.width)
+            content.contentsGravity = .resize
+            content.minificationFilter = Self.snapshotMinificationFilter
+            thumbnails[window.id] = (content, windowScale)
+            content.minificationFilterBias = Self.stripThumbnailMipBias
+            content.borderWidth = 0.5
+            content.borderColor = NSColor(white: 1, alpha: 0.15).cgColor
+            setThumbnail(store.thumbnailImage(for: window.id, matching: window.frameAX.size), on: content, scale: windowScale)
+        } else {
+            content.cornerCurve = .continuous
+            content.cornerRadius = radius
+            content.borderWidth = 1
+            content.borderColor = NSColor(white: 1, alpha: 0.38).cgColor
+            content.backgroundColor = NSColor(white: 0.14, alpha: 0.82).cgColor
+        }
         if visibleRect == rect {
             shadow.addSublayer(content)
         } else {
