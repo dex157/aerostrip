@@ -35,7 +35,6 @@ struct AeroStripConfig: Equatable {
     static let spacingRange: ClosedRange<CGFloat> = 0...48
     var shrink: StripShrink = .down
     var animations = true
-    var shadows = true
     var iconsFollowWindows = false
     var speed = 0.5
     var damping = 0.5
@@ -77,8 +76,6 @@ struct AeroStripConfig: Equatable {
     perspective = 1.0
     # Cards shrink along the strip: "down" toward the bottom of the screen, "up" toward the top, "off" keeps them all the same size.
     shrink = "down"
-    # Shadows under windows, app icons and badges.
-    shadows = true
     # Arrange up to four icons in the usual bottom corner to match the workspace's window layout.
     icons-follow-windows = false
 
@@ -154,8 +151,6 @@ struct AeroStripConfig: Equatable {
                 if let v = string.flatMap(StripShrink.init(rawValue:)) { config.shrink = v } else { warn(number, "shrink: \"down\", \"up\" or \"off\"") }
             case "physics.enabled":
                 if let v = bool { config.animations = v } else { warn(number, "enabled: true or false") }
-            case "strip.shadows":
-                if let v = bool { config.shadows = v } else { warn(number, "shadows: true or false") }
             case "strip.icons-follow-windows":
                 if let v = bool { config.iconsFollowWindows = v } else { warn(number, "icons-follow-windows: true or false") }
             case "physics.speed":

@@ -109,7 +109,7 @@ extension MacOSWorkspaceVisualAdapter {
         shadow.frame = rect
         guard !visibleRect.isEmpty else { return shadow }
         let localVisibleRect = visibleRect.offsetBy(dx: -rect.minX, dy: -rect.minY)
-        shadow.shadowOpacity = settings.stripShadowsEnabled ? Self.stripShadowOpacity : 0
+        shadow.shadowOpacity = Self.stripShadowOpacity
         shadow.shadowRadius = 6
         shadow.shadowOffset = CGSize(width: -5, height: -2)
         let radius = fill == nil ? cornerRadius : 8

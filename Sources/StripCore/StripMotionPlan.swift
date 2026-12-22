@@ -5,7 +5,6 @@ struct StripClearance {
     private struct Edge {
         let start: SIMD4<Double>
         let end: SIMD4<Double>
-        let anchor: CGPoint
 
         init(_ slot: StripSlotGeometry, old: StripSlotGeometry?, projection: StripProjection, left: Int, right: Int) {
             func points(_ geometry: StripSlotGeometry, _ transform: StripProjection) -> SIMD4<Double> {
@@ -16,14 +15,6 @@ struct StripClearance {
             }
             start = points(old ?? slot, projection)
             end = points(slot, .identity)
-            anchor = CGPoint(x: slot.panelQuad[1].x, y: (slot.panelQuad[1].y + slot.panelQuad[2].y) / 2)
-        }
-
-        func swaying(at remaining: Double, projection sway: StripProjection) -> SIMD4<Double> {
-            let edge = points(at: remaining)
-            let a = sway.apply(CGPoint(x: edge.x - anchor.x, y: edge.y - anchor.y))
-            let b = sway.apply(CGPoint(x: edge.z - anchor.x, y: edge.w - anchor.y))
-            return SIMD4(a.x + anchor.x, a.y + anchor.y, b.x + anchor.x, b.y + anchor.y)
         }
 
         func points(at remaining: Double) -> SIMD4<Double> {
@@ -64,26 +55,6 @@ struct StripClearance {
         // the gap, since the common span and both slopes change in flight.
         let bottom = dropOffset.map { edges.bottom.end + dropSkew * $0 } ?? edges.bottom.points(at: remaining)
         let top = edges.top.points(at: remaining)
-        return separations(bottom, top)
-    }
-
-    func projections(for landing: StripLandingMotion, distance: Int, scale: Double) -> [StripProjection] {
-        let edge = distance == 0 ? edges.bottom.end : edges.top.end
-        return landing.angles(atDistance: distance).map {
-            landing.projection(angle: $0, width: edge.z - edge.x, sizeScale: scale)
-        }
-    }
-
-    func minimum(at remaining: Double, first: Bool, above: StripProjection, below: StripProjection) -> Double {
-        // The wrapper rotates about the resting right edge after the rank
-        // projection. Its vertical translation is applied last.
-        let bottom = edges.bottom.swaying(at: first ? 0 : remaining, projection: above)
-        let top = edges.top.swaying(at: remaining, projection: below)
-        let required = separations(bottom, top)
-        return max(required.x, required.y)
-    }
-
-    private func separations(_ bottom: SIMD4<Double>, _ top: SIMD4<Double>) -> SIMD2<Double> {
         let left = max(bottom.x, top.x), right = min(bottom.z, top.z)
         guard left < right else { return .zero }
         func heights(_ edge: SIMD4<Double>) -> SIMD2<Double> {
@@ -95,10 +66,10 @@ struct StripClearance {
 }
 
 /// A row of equal masses, each tethered to its target and linked to both neighbors.
-/// Coordinates are displacements from rest, in points or radians.
+/// Coordinates are displacements from rest, in points.
 struct StripSprings: Equatable, Sendable {
     static let step = 1.0 / 120
-    private(set) var tracks: [[Double]]
+    private let tracks: [[Double]]
     var duration: TimeInterval { Double((tracks.first?.count ?? 1) - 1) * Self.step }
 
     init(_ physics: MotionPhysics, offsets: [Double], velocities: [Double], tolerance: Double,
@@ -200,43 +171,6 @@ struct StripSprings: Equatable, Sendable {
         }
     }
 
-    /// Constrain the rendered samples, without feeding a second impulse into the springs.
-    /// Walk down the row so each correction propagates only as far as contact requires.
-    mutating func clearLanding(_ landing: StripLandingMotion, at contact: Double, scale: Double,
-                               pairs: [StripClearance], shape: SpringPlan?) {
-        guard landing.duration > 0, let top = pairs.first else { return }
-        var above = top.projections(for: landing, distance: 0, scale: scale)
-        let first = Int(ceil(contact / Self.step))
-        let remaining = above.indices.map { shape?.sample(at: Double(first + $0) * Self.step).position ?? 0 }
-        for (i, pair) in pairs.enumerated() {
-            let below = pair.projections(for: landing, distance: i + 1, scale: scale)
-            let allowance = max(0, pair.minimum(at: 0))
-            for k in above.indices.dropLast() {
-                let frame = first + k
-                let r = remaining[k]
-                let upper = i > 0 && tracks[i - 1].indices.contains(frame) ? tracks[i - 1][frame] : 0
-                let lower = tracks[i].indices.contains(frame) ? tracks[i][frame] : 0
-                // The sway grid starts at impact, between two shift samples.
-                // Bound each shift sample by the two adjacent sway keys.
-                let base = pair.minimum(at: r, dropOffset: i == 0 ? 0 : nil)
-                let swaying = max(pair.minimum(at: r, first: i == 0, above: above[k], below: below[k]),
-                                  pair.minimum(at: r, first: i == 0, above: above[k + 1], below: below[k + 1]))
-                // Allow for nonlinear interpolation of projected corners. Fade
-                // the subpixel margin with the pulse so it vanishes at rest.
-                let extra = max(0, swaying - base)
-                let bound = base + extra + min(0.001, extra) - allowance
-                guard lower > upper - bound + 1e-10 else { continue }
-                if tracks[i].count <= frame + 1 {
-                    for j in tracks.indices {
-                        tracks[j].append(contentsOf: repeatElement(0, count: first + above.count - tracks[j].count))
-                    }
-                }
-                tracks[i][frame] = upper - bound
-            }
-            above = below
-        }
-    }
-
     func sample(_ index: Int, at elapsed: TimeInterval) -> Double {
         state(index, at: elapsed).position
     }
@@ -258,14 +192,12 @@ public struct StripShiftPlan: Equatable, Sendable {
     public let duration: TimeInterval
     public let drop: StripDropInMotion?
     package let physics: MotionPhysics
-    package private(set) var landing: StripLandingMotion?
     /// AeroStrip: -1 plays the plan upside down, for a strip pinned to the top.
     package private(set) var direction: CGFloat = 1
 
     package func mirrored() -> StripShiftPlan {
         var copy = self
         copy.direction = -direction
-        copy.landing = landing?.mirrored()
         return copy
     }
     private let springs: StripSprings
@@ -273,7 +205,7 @@ public struct StripShiftPlan: Equatable, Sendable {
     private let first: Int
 
     init(physics: MotionPhysics, offsets: [CGFloat], dropHeight: CGFloat, reshaping: Bool,
-         contacts: [StripClearance], velocities: [CGFloat], swayStrength: CGFloat) {
+         contacts: [StripClearance], velocities: [CGFloat]) {
         self.physics = physics
         let falling = dropHeight.isFinite && dropHeight > 0 && !offsets.isEmpty
         first = falling ? 1 : 0
@@ -297,14 +229,8 @@ public struct StripShiftPlan: Equatable, Sendable {
                 return y - pair.minimum(at: remaining, dropOffset: y) + allowance
             }
         }
-        var row = StripSprings(physics, offsets: x, velocities: speeds,
+        springs = StripSprings(physics, offsets: x, velocities: speeds,
                                tolerance: 0.05, contacts: pairs, shape: shape, ceiling: ceiling)
-        landing = liveDrop.map { StripLandingMotion(dropIn: $0, neighborsBelow: x.count, swayStrength: swayStrength) }
-        if let landing, let liveDrop {
-            row.clearLanding(landing, at: liveDrop.duration, scale: dropHeight / StripDropInMotion.height,
-                             pairs: contacts, shape: shape)
-        }
-        springs = row
         // A single card has no neighboring pair.
         drop = falling ? liveDrop ?? StripDropInMotion(physics: physics, height: dropHeight) : nil
         duration = max(springs.duration, shape?.settleTime ?? 0, drop?.duration ?? 0)

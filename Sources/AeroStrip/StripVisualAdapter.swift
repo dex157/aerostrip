@@ -66,19 +66,11 @@ final class MacOSWorkspaceVisualAdapter {
         trailingClickCatcher.add(hold, forKey: Self.clickBandHoldKey)
     }
 
-    struct LandingSway {
-        let motion: StripLandingMotion
-        let start: CFTimeInterval
-        let animationKey = landingSwayPrefix + UUID().uuidString
-    }
-
     static let previewTitleBarMagnification: CGFloat = 2
-    var dropInLanding: LandingSway?
 
     static let restingStripLevel = NSWindow.Level(rawValue: MotionOverlayLevel.strip)
     static let thumbnailPlaceholder = NSColor(white: 0.18, alpha: 0.95).cgColor
     static let decorationEdgeInset: CGFloat = 4
-    static let landingSwayPrefix = "landingSway."
 
     /// Store the full-resolution snapshot in its layer and scale it at render time. The strip scales it down
     /// by about ten times, then applies slot perspective. Linear filtering alone makes fine details shimmer
@@ -90,7 +82,7 @@ final class MacOSWorkspaceVisualAdapter {
 
     var layout: StripLayout = .empty
     // Previews and titles paint below every app icon. Both wrappers for a stage share
-    // the same hinge, timing and visibility while occupying separate paint levels.
+    // the same timing and visibility while occupying separate paint levels.
     struct StripSlotLayers {
         let preview: CALayer
         let foreground: CALayer
@@ -101,8 +93,6 @@ final class MacOSWorkspaceVisualAdapter {
         var iconSpacing: StripIconSpacing?
 
         init(reusing previous: StripSlotLayers?) {
-            // Compose the sway with the card's perspective before sampling its thumbnail.
-            // A plain layer flattens its children and resamples that image during the sway.
             preview = previous?.preview ?? CATransformLayer()
             foreground = previous?.foreground ?? CATransformLayer()
         }
@@ -121,7 +111,6 @@ final class MacOSWorkspaceVisualAdapter {
 
     struct StripStyle: Equatable {
         let scale: CGFloat
-        let shadows: Bool
         let animated: Bool
         let iconsFollowWindows: Bool
         let snapshotsEnabled: Bool
@@ -224,7 +213,6 @@ final class MacOSWorkspaceVisualAdapter {
         shiftProjectionLayers.removeAll()
         activeShift = nil
         letters.removeAll()
-        dropInLanding = nil
         layout = .empty
     }
 
@@ -245,7 +233,7 @@ final class MacOSWorkspaceVisualAdapter {
         return origins
     }
 
-    /// Only the leaf changes. Keep the projection, clip, stacking, sway and fade clocks intact.
+    /// Only the leaf changes. Keep the projection, clip, stacking and fade clocks intact.
     func refreshThumbnails(for id: WindowID? = nil) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)

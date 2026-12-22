@@ -75,6 +75,5 @@ public struct StripRenderModel: Equatable, Sendable {
 }
 
 public protocol WorkspaceSettingsProvider: AnyObject {
-    var stripShadowsEnabled: Bool { get }
     var stripAnimationsEnabled: Bool { get }
 }

@@ -185,7 +185,7 @@ extension MacOSWorkspaceVisualAdapter {
         guard let panel, let root = panel.contentView?.layer else { return }
         let began = CACurrentMediaTime()
         let animated = settings.stripAnimationsEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let style = StripStyle(scale: panel.backingScaleFactor, shadows: settings.stripShadowsEnabled, animated: animated,
+        let style = StripStyle(scale: panel.backingScaleFactor, animated: animated,
                                iconsFollowWindows: iconsFollowWindows, snapshotsEnabled: snapshotsEnabled)
         if renderedStyle == style, self.layout == layout, model.shiftPlan == nil, model.dropInStageKey == nil,
            slotLayers.values.allSatisfy({ $0.opacity == 1 }) {
@@ -254,14 +254,8 @@ extension MacOSWorkspaceVisualAdapter {
 
     private func beginStripPass(_ model: StripRenderModel, layout: StripLayout, panel: NSPanel, style: StripStyle,
                                 baseline: StripRenderBaseline) -> StripRenderPass {
-        let (resume, elapsed, shiftDuration) = (baseline.resume, baseline.elapsed, baseline.shiftDuration)
+        let (elapsed, shiftDuration) = (baseline.elapsed, baseline.shiftDuration)
         let dropInKey = baseline.dropInKey
-        // A superseded fall must not hit the remaining cards. Once contact has happened,
-        // its additive spring response can finish even across another switch.
-        if !resume {
-            cancelPendingLanding(dropInLanding)
-            dropInLanding = nil
-        }
         self.layout = layout
         slotLayers = [:]
         slotDecorationFadeStarts = [:]
@@ -331,18 +325,14 @@ extension MacOSWorkspaceVisualAdapter {
         let (previousLayers, previousProjections) = (pass.previousLayers, pass.previousProjections)
         let geom = slot.geometry
         let centerY = slot.centerY
-        // Keep the compositor's current landing pose when snapshots or the slot order change.
         let wasVisible = (previousLayers[slot.key]?.opacity ?? 0) > 0
         var layers = StripSlotLayers(reusing: previousLayers[slot.key])
         let drop = slotIndex == 0 ? plan?.drop : nil
         let slotRemaining = times.map { plan?.remaining(at: $0, index: slotIndex) ?? 0 }
         let wrapper = layers.preview
-        let rightEdge = geom.panelQuad[1]
         for layer in layers.wrappers {
             layer.sublayers = nil
             layer.removeAnimation(forKey: "position.y")
-            layer.anchorPoint = CGPoint(x: rightEdge.x / size.width,
-                                        y: (rightEdge.y + geom.panelQuad[2].y) / (2 * size.height))
             layer.frame = CGRect(origin: .zero, size: size)
         }
         layers.opacity = 1
@@ -663,7 +653,7 @@ extension MacOSWorkspaceVisualAdapter {
             layer.contentsGravity = .resizeAspect
             layer.contentsScale = scale
             layer.zPosition = CGFloat(icons.count - k)
-            layer.shadowOpacity = settings.stripShadowsEnabled && artwork?.isNearWhite != true ? Self.stripShadowOpacity : 0
+            layer.shadowOpacity = artwork?.isNearWhite == true ? 0 : Self.stripShadowOpacity
             layer.shadowRadius = 3 * decorationScale
             layer.shadowOffset = CGSize(width: 0, height: -decorationScale)
             layers.icons.addSublayer(layer)
@@ -685,7 +675,7 @@ extension MacOSWorkspaceVisualAdapter {
                 badgeLayer.contents = badge.image
                 badgeLayer.contentsScale = scale
                 badgeLayer.zPosition = CGFloat(pass.layout.slots[slotIndex].windows.count + 1)
-                badgeLayer.shadowOpacity = settings.stripShadowsEnabled ? Self.stripShadowOpacity : 0
+                badgeLayer.shadowOpacity = Self.stripShadowOpacity
                 badgeLayer.shadowRadius = 1.5 * unreadScale
                 badgeLayer.shadowOffset = .zero
                 layers.icons.addSublayer(badgeLayer)
@@ -717,7 +707,7 @@ extension MacOSWorkspaceVisualAdapter {
             badgeLayer.bounds = CGRect(origin: .zero, size: badgeSize)
             badgeLayer.contents = badge.image
             badgeLayer.contentsScale = scale
-            badgeLayer.shadowOpacity = settings.stripShadowsEnabled ? Self.stripShadowOpacity : 0
+            badgeLayer.shadowOpacity = Self.stripShadowOpacity
             badgeLayer.shadowRadius = 3 * decorationScale
             badgeLayer.shadowOffset = CGSize(width: 0, height: -decorationScale)
             let corner = CALayer()
@@ -793,10 +783,6 @@ extension MacOSWorkspaceVisualAdapter {
         let (previousShift, inheritedDrop) = (pass.previousShift, pass.inheritedDrop)
         let (renderedPreviews, renderedIcons, dropLayers) = (pass.renderedPreviews, pass.renderedIcons, pass.dropLayers)
         let (newDecorations, pending) = (pass.newDecorations, pass.pending)
-        let impact = dropInKey == nil ? nil : plan?.drop.map {
-            plan?.landing ?? StripLandingMotion(dropIn: $0, neighborsBelow: layout.slots.count - 1,
-                               swayStrength: 1)
-        }
         let previousBand = clickCatcher.frame
         clickCatcher.frame = layout.clickCaptureRect
         root.sublayers = [trailingClickCatcher, clickCatcher] + renderedPreviews + renderedIcons
@@ -818,19 +804,15 @@ extension MacOSWorkspaceVisualAdapter {
                 group.add(fade, forKey: "opacity")
             }
         }
+        let fadeStart = dropInKey != nil && plan?.drop != nil ? shiftStart : now
         for key in newDecorations {
-            fadeSlotDecorations(key, startingAt: impact == nil ? now : shiftStart)
+            fadeSlotDecorations(key, startingAt: fadeStart)
         }
         for (layer, path, animation) in pending {
             animation.beginTime = layer.convertTime(keyStart, from: nil)
             layer.add(animation, forKey: path)
         }
         for layers in slotLayers.values { layers.mirrorAnimation(forKey: "position.y") }
-        if let key = dropInKey, let drop = plan?.drop, let motion = impact, layout.slots.first?.key == key {
-            let landing = LandingSway(motion: motion, start: shiftStart + drop.duration)
-            dropInLanding = landing
-            animateStripLanding(landing: landing)
-        }
         return publish
     }
 }

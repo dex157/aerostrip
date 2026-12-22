@@ -51,7 +51,6 @@ public final class StandaloneStripPresenter {
         dropInKey: String?,
         origins: [String: StripMotionOrigin]?,
         physics: MotionPhysics,
-        swayStrength: CGFloat,
         interaction: StripInteraction
     ) -> (model: StripRenderModel, layout: StripLayout) {
         let panel = placement.geometry
@@ -114,8 +113,7 @@ public final class StandaloneStripPresenter {
             let plan = StripShiftPlan(physics: physics, offsets: offsets,
                 dropHeight: model.dropInStageKey == nil ? 0 : StripDropInMotion.height * motionLayout.previewSizeScale,
                 reshaping: reshaping, contacts: contacts,
-                velocities: motionLayout.slots.map { origins[$0.key]?.velocity ?? 0 },
-                swayStrength: swayStrength)
+                velocities: motionLayout.slots.map { origins[$0.key]?.velocity ?? 0 })
             model.shiftPlan = mirrored ? plan.mirrored() : plan
         }
         layout = stripLayout

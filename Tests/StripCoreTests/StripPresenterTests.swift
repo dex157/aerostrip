@@ -18,7 +18,7 @@ final class StripPresenterTests: StripGestureActions {
             ])
         }
         return presenter.present(stages: stages, placement: placement, dropInKey: keys.first, origins: origins,
-                                 physics: .balanced, swayStrength: 1, interaction: StripInteraction(actions: self)).model
+                                 physics: .balanced, interaction: StripInteraction(actions: self)).model
     }
 
     @Test func capacityUsesCurrentShrinkOnFirstFrame() {

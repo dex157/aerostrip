@@ -127,7 +127,7 @@ final class AeroStripController: StripGestureActions {
         if old.snapshotInterval != config.snapshotInterval || old.snapshotsEnabled != config.snapshotsEnabled {
             startSnapshotTimer()
         }
-        if old.edge != config.edge || old.marginX != config.marginX || old.marginY != config.marginY || old.shadows != config.shadows
+        if old.edge != config.edge || old.marginX != config.marginX || old.marginY != config.marginY
             || old.metrics != config.metrics || old.shrink != config.shrink {
             presenter.shrink = config.shrink
             visual.hideStrip()
@@ -235,8 +235,7 @@ final class AeroStripController: StripGestureActions {
             let (model, layout) = presenter.present(
                 stages: shown, placement: placement, dropInKey: dropIn,
                 origins: settings.stripAnimationsEnabled ? visual.stripMotionOrigins() : nil,
-                physics: settings.motionPhysics, swayStrength: 1,
-                interaction: interaction
+                physics: settings.motionPhysics, interaction: interaction
             )
             visual.renderStrip(model, layout: layout, iconsFollowWindows: settings.config.iconsFollowWindows,
                                snapshotsEnabled: settings.config.snapshotsEnabled)

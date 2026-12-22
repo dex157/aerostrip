@@ -124,7 +124,6 @@ final class AeroStripSettings: WorkspaceSettingsProvider {
     var stripWidth: CGFloat { 150 }
     var stripPreviewMetrics: StripMetrics { config.metrics }
     var stripAnimationsEnabled: Bool { config.animations }
-    var stripShadowsEnabled: Bool { config.shadows }
     var motionPhysics: MotionPhysics { config.physics }
     var windowSnapshotInterval: TimeInterval { config.snapshotInterval }
 }
