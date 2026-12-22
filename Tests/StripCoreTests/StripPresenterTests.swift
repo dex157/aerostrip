@@ -21,6 +21,24 @@ final class StripPresenterTests: StripGestureActions {
                                  physics: .balanced, interaction: StripInteraction(actions: self)).model
     }
 
+    @Test func iconsStayOnTheirOwnCard() throws {
+        _ = show((1...5).map(String.init))
+        #expect(presenter.layout.slots.count == 5)
+        for slot in presenter.layout.slots {
+            let quad = slot.geometry.panelQuad // bottom left, bottom right, top right, top left
+            let anchors = StripDecorationAnchors(slot: slot.geometry, content: slot.unionRect)
+            let icon = try #require(anchors.iconCenter(distance: 10, halfSize: 17))
+            for x in [icon.x - 17, icon.x + 17] {
+                func edge(_ a: CGPoint, _ b: CGPoint) -> CGFloat { a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x) }
+                #expect(icon.y - 17 >= edge(quad[0], quad[1]) - 0.01)
+                #expect(icon.y + 17 <= edge(quad[3], quad[2]) + 0.01)
+            }
+            // A card lower than the icon keeps it at the middle.
+            let large = try #require(anchors.iconCenter(distance: 10, halfSize: 500))
+            #expect(abs(large.y - (quad[1].y + quad[2].y) / 2) < 0.01)
+        }
+    }
+
     @Test func capacityUsesCurrentShrinkOnFirstFrame() {
         let keys = (1...10).map(String.init)
         for (shrink, count) in [(StripShrink.down, 7), (.off, 5), (.up, 7)] {

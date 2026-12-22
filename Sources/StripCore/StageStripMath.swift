@@ -234,6 +234,7 @@ public struct StripDecorationAnchors {
     public let topRight: CGPoint
     public let rightEdgeCenterY: CGFloat
     private let bottomCorner: CGPoint
+    private let nearEdgeHeight: CGFloat
     private let inward: CGVector?
 
     public init(slot: StripSlotGeometry, content: CGRect, projection: StripProjection = .identity, scale: CGFloat = 1) {
@@ -245,6 +246,7 @@ public struct StripDecorationAnchors {
         let nearX = onLeft ? content.minX : content.maxX
         topRight = point(content.maxX, content.maxY)
         bottomCorner = point(nearX, content.minY)
+        nearEdgeHeight = point(nearX, content.maxY).y - bottomCorner.y
         let far = point(onLeft ? content.maxX : content.minX, content.minY)
         rightEdgeCenterY = (topRight.y + (onLeft ? far.y : bottomCorner.y)) / 2
         let dx = far.x - bottomCorner.x, dy = far.y - bottomCorner.y
@@ -252,13 +254,13 @@ public struct StripDecorationAnchors {
         inward = (onLeft ? dx > 0 : dx < 0) ? CGVector(dx: dx / length, dy: dy / length) : nil
     }
 
-    public func iconCenter(distance: CGFloat, lift: CGFloat) -> CGPoint? {
-        iconCenter(distance: distance, distanceForY: distance, lift: lift)
-    }
-
-    public func iconCenter(distance: CGFloat, distanceForY: CGFloat, lift: CGFloat) -> CGPoint? {
+    /// Center of the first icon: its square rests on the bottom edge from above, so it stays on its own card and
+    /// rises as the edge gets steeper. On a card too low for that, the icon stops at the middle.
+    public func iconCenter(distance: CGFloat, halfSize: CGFloat) -> CGPoint? {
         guard let inward else { return nil }
-        return CGPoint(x: bottomCorner.x + distance * inward.dx, y: bottomCorner.y + distanceForY * inward.dy + lift)
+        let slope = abs(inward.dy / inward.dx)
+        let resting = bottomCorner.y + distance * inward.dy + halfSize * (1 + slope)
+        return CGPoint(x: bottomCorner.x + distance * inward.dx, y: min(resting, bottomCorner.y + nearEdgeHeight / 2))
     }
 
     /// Follow the bottom edge while keeping an almost edge-on row legible and inside its own slot.

@@ -494,8 +494,7 @@ extension MacOSWorkspaceVisualAdapter {
         let minHorizontal = max(iconSide / 3, labelSpacing)
         let intervals = CGFloat(max(1, lastColumn))
         func iconRow(_ anchors: StripDecorationAnchors, scale: CGFloat, minimum: CGFloat) -> IconRow? {
-            guard let corner = anchors.iconCenter(distance: (iconSize / 2 - 7) * decorationScale,
-                                                  lift: (iconSize / 2 - 4) * decorationScale) else { return nil }
+            guard let corner = anchors.iconCenter(distance: (iconSize / 2 - 7) * decorationScale, halfSize: iconSide / 2) else { return nil }
             let step = anchors.iconRowStep(spacing: spacing, minHorizontal: minimum, maxVertical: iconSide / intervals)
             // Fit the whole row as the panel narrows while the icons keep their minimum size.
             let panelWidth = size.width / scale
