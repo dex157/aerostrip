@@ -1,13 +1,17 @@
 import Foundation
 
 /// A window as AeroSpace reports it.
-struct AeroWindow: Decodable, Equatable {
+struct AeroWindow: Codable, Equatable {
     let id: UInt32
     let workspace: String
     let layout: String
     let pid: Int32
+    var rootLayout: String?
     var isNativeFullScreen: Bool { layout == "macos_native_fullscreen" }
-    enum CodingKeys: String, CodingKey { case id = "window-id", workspace, layout = "window-parent-container-layout", pid = "app-pid" }
+    enum CodingKeys: String, CodingKey {
+        case id = "window-id", workspace, layout = "window-parent-container-layout", pid = "app-pid"
+        case rootLayout = "workspace-root-container-layout"
+    }
 }
 
 /// The `aerospace` command-line client.
@@ -32,7 +36,8 @@ enum Aero {
     }
 
     static func windows() -> [AeroWindow]? {
-        run(["list-windows", "--all", "--json", "--format", "%{window-id} %{workspace} %{window-parent-container-layout} %{app-pid}"])
+        run(["list-windows", "--all", "--json", "--format",
+             "%{window-id} %{workspace} %{window-parent-container-layout} %{workspace-root-container-layout} %{app-pid}"])
             .flatMap { try? JSONDecoder().decode([AeroWindow].self, from: $0) }
     }
 

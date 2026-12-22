@@ -13,7 +13,10 @@ cask "aerostrip" do
 
   uninstall quit: "io.github.dex157.aerostrip"
 
-  zap trash: "~/.config/aerostrip"
+  zap trash: [
+    "~/.config/aerostrip",
+    "~/Library/Caches/io.github.dex157.aerostrip",
+  ]
 
   caveats <<~EOS
     AeroStrip needs AeroSpace. To start them together, add this to aerospace.toml:

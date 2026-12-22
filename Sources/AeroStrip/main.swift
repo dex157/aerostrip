@@ -18,7 +18,8 @@ final class AeroStripController: StripGestureActions {
 
     private var current: String?
     private var mru: [String] = []
-    private var workspaceLayout = WorkspaceLayout()
+    private let layoutCache = WorkspaceLayoutCache()
+    private var workspaceLayout: WorkspaceLayout
     private var periodicCapture = false
     private var renderScheduled = false
     /// Measured after a render at rest; reset when the strip geometry changes.
@@ -39,6 +40,7 @@ final class AeroStripController: StripGestureActions {
     private var predicted: (from: String, to: String, deadline: Date)?
 
     init() {
+        workspaceLayout = WorkspaceLayout(restoring: layoutCache.load())
         capture = MacOSWindowCapture(store: store)
         visual = MacOSWorkspaceVisualAdapter(env: env, store: store, settings: settings)
         presenter = StandaloneStripPresenter(metrics: settings.stripPreviewMetrics)
@@ -103,6 +105,7 @@ final class AeroStripController: StripGestureActions {
         aeroWindows = windows
         workspaceLayout.record(windows, entries: entries, current: current,
                                screens: NSScreen.screens.map { env.coordinates.toAX($0.frame) })
+        layoutCache.save(workspaceLayout.saved)
         store.prune(keeping: windows)
         let covered = env.primaryDisplay().map { showsNativeFullScreen(on: $0.frameAX, windows: windows, entries: entries) } ?? false
         guard covered != fullScreen else { return }
@@ -244,7 +247,7 @@ final class AeroStripController: StripGestureActions {
                                             onLeft: settings.stripEdge == .left, baseWidth: settings.stripWidth)
         var shown: [StripRenderStage] = []
         for key in mru where stageKeys.contains(key) {
-            let windows = workspaceLayout.windows(byWorkspace[key] ?? [], at: display.visibleFrameAX.origin)
+            let windows = workspaceLayout.windows(byWorkspace[key] ?? [], in: display.visibleFrameAX)
             guard !windows.isEmpty else { continue }
             shown.append(StripRenderStage(key: key, badgeText: key, windows: windows))
             if shown.count == placement.capacity { break }

@@ -25,7 +25,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `LaunchCheck.swift`: the alerts shown when AeroSpace is missing or does not answer.
   - `AeroSpace.swift`: the `aerospace` CLI client and its event subscription.
   - `Config.swift`: the TOML config, its defaults and the file watcher.
-  - `StripEnvironment.swift`: screens, the window list and full-screen detection.
+  - `StripEnvironment.swift`: screens, the window list, full-screen detection and window positions in hidden workspaces.
+  - `WorkspaceLayoutCache.swift`: those positions on disk, so they survive a restart.
   - `StripVisualAdapter.swift`, `StripRendering.swift`: the panel and its Core Animation layers.
   - `WindowCapture.swift`: ScreenCaptureKit snapshots and their cache.
 - `Tests`: Swift Testing (`@Test`, `#expect`), one target per module.
