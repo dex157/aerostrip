@@ -5,7 +5,7 @@ let package = Package(
     name: "AeroStrip",
     platforms: [.macOS(.v14)],
     targets: [
-        // Strip geometry, motion and render model. Pure logic.
+        // Strip geometry, motion and layout. Pure logic.
         .target(name: "StripCore"),
         .testTarget(name: "StripCoreTests", dependencies: ["StripCore"]),
         // Strip app on top of AeroSpace.

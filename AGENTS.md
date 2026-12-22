@@ -8,7 +8,7 @@ windows; AeroStrip only reads its state, draws the strip and asks it to switch w
 ```bash
 swift build                     # debug build
 swift test                      # all tests
-swift test --filter CardTests   # one suite
+swift test --filter ConfigTests # one suite
 swift format lint -r Sources Tests Package.swift scripts
 scripts/build-app.sh            # universal dist/AeroStrip.app with an ad-hoc signature
 swift scripts/make-icon.swift   # render packaging/icon.svg to AppIcon.icns and docs/icon.png
@@ -18,19 +18,33 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 
 ## Layout
 
-- `Sources/StripCore`: geometry, motion and the render model. Pure logic: it imports only Foundation, CoreGraphics
+- `Sources/StripCore`: geometry, motion and the strip's layout. Pure logic: it imports only Foundation, CoreGraphics
   and simd. Never import AppKit here. Swift 6 language mode.
+  - `Model`: what the strip shows. `StripPresentation.update(to:)` turns workspaces into the next layout and its motion.
+  - `Geometry`: card sizes, perspective and the panel's place on the screen.
+  - `Decorations`: where the icons, badges and stage letters go on a card, at rest and while it moves.
+  - `Motion`: springs, the shift and drop of cards, letters and icon spacing.
+  - `Snapshots`: window images.
 - `Sources/AeroStrip`: the app. Swift 5 language mode.
-  - `main.swift`: `AeroStripController`, which connects events, state, capture and drawing.
-  - `LaunchCheck.swift`: the alerts shown when AeroSpace is missing or does not answer.
-  - `AeroSpace.swift`: the `aerospace` CLI client and its event subscription.
-  - `Config.swift`: the TOML config, its defaults and the file watcher.
-  - `StripEnvironment.swift`: screens, the window list, full-screen detection and window positions in hidden workspaces.
-  - `WorkspaceLayoutCache.swift`: those positions on disk, so they survive a restart.
-  - `StripVisualAdapter.swift`, `StripRendering.swift`: the panel and its Core Animation layers.
-  - `WindowCapture.swift`: ScreenCaptureKit snapshots and their cache.
+  - `App`: `StripState` holds what is known about the workspaces and changes only through pure transitions; events
+    return effects. `AeroStripController` reads the system, feeds the state and carries out the effects. `LaunchCheck` shows the alerts
+    when AeroSpace is missing or does not answer.
+  - `AeroSpace`: the `aerospace` CLI client, its event subscription, and window positions in hidden workspaces with
+    their cache on disk, so they survive a restart.
+  - `Config`: the settings, the TOML parser, the file and its watcher.
+  - `Desktop`: screens, the window list, full-screen detection and Dock badges.
+  - `Capture`: ScreenCaptureKit snapshots and their cache.
+  - `Drawing`: `StripView` owns the panel. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one.
 - `Tests`: Swift Testing (`@Test`, `#expect`), one target per module.
 - `packaging`, `scripts`, `.github/workflows`: app bundle, cask template, CI and releases. See `docs/releasing.md`.
+
+## State
+
+- No global variables and no shared mutable state. Logic is a function from values to values; a decision about workspaces
+  belongs in `StripState`, a decision about geometry or motion in StripCore.
+- A class is for something with a lifetime: a panel, a timer, a process, a cache. It ends with its object, so prefer
+  dropping the object to a `stop()` that resets fields.
+- Pass the time, the screen and the settings in as parameters. Only the controller and the classes above read them.
 
 ## Rules that are easy to break
 
@@ -48,8 +62,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 
 ## Changing the config
 
-A new option needs all of these: a property with its default, the commented key in `defaultText`, a `parse` case with
-a warning for bad values, handling in `reloadConfig` if it changes the panel, a test, and a row in `README.md`.
+A new option needs all of these: a property with its default, the commented key in `defaultText`, a case in `ConfigParser`
+with a warning for bad values, a place in `hasSameGeometry` if it changes the panel, a test, and a row in `README.md`.
 
 ## Code style
 
