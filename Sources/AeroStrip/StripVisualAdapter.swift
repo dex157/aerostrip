@@ -112,7 +112,6 @@ final class MacOSWorkspaceVisualAdapter {
     struct StripStyle: Equatable {
         let scale: CGFloat
         let animated: Bool
-        let iconsFollowWindows: Bool
         let snapshotsEnabled: Bool
     }
     var renderedStyle: StripStyle?

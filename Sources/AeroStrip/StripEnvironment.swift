@@ -40,8 +40,18 @@ final class MacOSStripEnvironment: StripEnvironment {
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict)
             else { return nil }
-            return DesktopWindowEntry(id: WindowID(number), boundsAX: bounds)
+            return DesktopWindowEntry(id: WindowID(number), boundsAX: bounds,
+                                      isOnScreen: entry[kCGWindowIsOnscreen as String] as? Bool ?? false)
         }
+    }
+}
+
+/// Whether `screen` is showing a macOS full-screen Space. AeroSpace's own `fullscreen` command does not count:
+/// it only resizes the window inside its workspace.
+func showsNativeFullScreen(on screen: CGRect, windows: [AeroWindow], entries: [DesktopWindowEntry]) -> Bool {
+    let fullScreen = Set(windows.filter(\.isNativeFullScreen).map(\.id))
+    return entries.contains {
+        fullScreen.contains($0.id) && $0.isOnScreen && screen.contains(CGPoint(x: $0.boundsAX.midX, y: $0.boundsAX.midY))
     }
 }
 

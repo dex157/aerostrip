@@ -29,6 +29,8 @@ final class AeroStripController: StripGestureActions {
     private let decorationClearance: CGFloat = 4
     /// Use the last window list immediately when switching workspaces.
     private var aeroWindows: [AeroWindow] = []
+    /// The strip's display shows a macOS full-screen Space: the strip is hidden and capture is paused.
+    private var fullScreen = false
     private var refreshing = false
     private var refreshAgain = false
     /// Bindings by mode, to tell from a key press where AeroSpace is about to switch.
@@ -55,10 +57,18 @@ final class AeroStripController: StripGestureActions {
         loadBindings()
         subscription = AeroSubscription { [weak self] in self?.handle($0) }
         subscription?.start()
+        if settings.config.snapshotsEnabled { MacOSWindowCapture.requestAccess() }
         startSnapshotTimer()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.refresh() }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.refresh()
+            // AeroSpace can notice a window entering full screen after the Space has changed.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.refresh() }
+        }
         configWatcher = ConfigWatcher { [weak self] in self?.reloadConfig() }
     }
 
@@ -94,6 +104,19 @@ final class AeroStripController: StripGestureActions {
         workspaceLayout.record(windows, entries: entries, current: current,
                                screens: NSScreen.screens.map { env.coordinates.toAX($0.frame) })
         store.prune(keeping: windows)
+        let covered = env.primaryDisplay().map { showsNativeFullScreen(on: $0.frameAX, windows: windows, entries: entries) } ?? false
+        guard covered != fullScreen else { return }
+        fullScreen = covered
+        Log.debug("strip", covered ? "full screen: strip hidden, capture paused" : "full screen ended")
+        if covered { capture.pause() }
+        rebuildStrip()
+    }
+
+    /// Recreates the panel; the next render draws the cards in place.
+    private func rebuildStrip() {
+        visual.hideStrip()
+        presenter.reset()
+        if !fullScreen { visual.showStrip() }
     }
 
     /// Reads AeroSpace and WindowServer off the main thread, then redraws.
@@ -124,16 +147,16 @@ final class AeroStripController: StripGestureActions {
         settings.config = config
         Log.info("config", "reloaded \(AeroStripConfig.url.path)")
         if old.snapshotsEnabled && !config.snapshotsEnabled { capture.stop() }
+        if !old.snapshotsEnabled && config.snapshotsEnabled { MacOSWindowCapture.requestAccess() }
         if old.snapshotInterval != config.snapshotInterval || old.snapshotsEnabled != config.snapshotsEnabled {
             startSnapshotTimer()
         }
         if old.edge != config.edge || old.marginX != config.marginX || old.marginY != config.marginY
             || old.metrics != config.metrics || old.shrink != config.shrink {
             presenter.shrink = config.shrink
-            visual.hideStrip()
             presenter.setMetrics(config.metrics)
             edgeTrim = 0
-            visual.showStrip()
+            rebuildStrip()
         }
         render(dropIn: nil)
     }
@@ -205,7 +228,7 @@ final class AeroStripController: StripGestureActions {
         let byWorkspace = Dictionary(grouping: windows, by: \.workspace)
         let stageKeys = Set(byWorkspace.keys).subtracting([current].compactMap { $0 })
         for key in stageKeys.sorted() where !mru.contains(key) { mru.append(key) }
-        guard let screen = env.primaryDisplay() else { return }
+        guard !fullScreen, let screen = env.primaryDisplay() else { return }
         // `margin-x` moves the strip in from the screen edge it sits on; `margin-y` keeps it off the top and bottom.
         let marginX = settings.config.marginX, marginY = settings.config.marginY
         var visible = screen.visibleFrameAX
@@ -237,8 +260,7 @@ final class AeroStripController: StripGestureActions {
                 origins: settings.stripAnimationsEnabled ? visual.stripMotionOrigins() : nil,
                 physics: settings.motionPhysics, interaction: interaction
             )
-            visual.renderStrip(model, layout: layout, iconsFollowWindows: settings.config.iconsFollowWindows,
-                               snapshotsEnabled: settings.config.snapshotsEnabled)
+            visual.renderStrip(model, layout: layout, snapshotsEnabled: settings.config.snapshotsEnabled)
             alignDecorationsToEdge()
         }
 
@@ -271,9 +293,7 @@ final class AeroStripController: StripGestureActions {
         edgeTrim = cardGap + cardOvershoot
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.visual.hideStrip()
-            self.presenter.reset()
-            self.visual.showStrip()
+            self.rebuildStrip()
             self.render(dropIn: nil)
         }
     }

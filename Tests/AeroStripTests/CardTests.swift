@@ -41,14 +41,32 @@ struct CardTests {
     }
 
     @Test func snapshotsCanBeDisabledIndependentlyOfTheTimer() {
-        #expect(AeroStripConfig.parse(AeroStripConfig.defaultText).snapshotsEnabled)
-        #expect(AeroStripConfig.parse("[snapshots]\ninterval = 0").snapshotsEnabled)
+        #expect(AeroStripConfig.parse("[snapshots]\nenabled = true\ninterval = 0").snapshotsEnabled)
         let config = AeroStripConfig.parse("[snapshots]\nenabled = false\ninterval = 5")
         #expect(!config.snapshotsEnabled)
         #expect(config.metrics.minimumWindowSide > 0)
-        #expect(AeroStripConfig().metrics.minimumWindowSide == 0)
+        #expect(AeroStripConfig.parse("[snapshots]\nenabled = true").metrics.minimumWindowSide == 0)
         #expect(config.snapshotInterval == 5)
         #expect(config.animations)
+    }
+
+    @Test func defaultFileMatchesBuiltInDefaultsWithSnapshotsOff() {
+        #expect(!AeroStripConfig().snapshotsEnabled)
+        let config = AeroStripConfig.parse(AeroStripConfig.defaultText)
+        #expect(!config.snapshotsEnabled)
+        #expect(config.snapshotInterval == AeroStripConfig().snapshotInterval)
+    }
+
+    @Test func onlyNativeFullScreenOnTheStripDisplayCounts() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        func shows(_ layout: String, at bounds: CGRect, onScreen: Bool = true) -> Bool {
+            showsNativeFullScreen(on: screen, windows: [AeroWindow(id: 1, workspace: "A", layout: layout, pid: 1)],
+                                  entries: [DesktopWindowEntry(id: 1, boundsAX: bounds, isOnScreen: onScreen)])
+        }
+        #expect(shows("macos_native_fullscreen", at: screen))
+        #expect(!shows("macos_native_fullscreen", at: screen, onScreen: false))
+        #expect(!shows("macos_native_fullscreen", at: screen.offsetBy(dx: screen.width, dy: 0)))
+        #expect(!shows("h_tiles", at: screen))
     }
 
     @Test func stoppingCaptureDiscardsCachedAndPendingSnapshots() throws {
@@ -102,38 +120,6 @@ struct CardTests {
         #expect(windowIconGroups([top, frame, frame.offsetBy(dx: 0, dy: 30), frame.offsetBy(dx: 0, dy: 60)]) == [[0], [1, 2, 3]])
         #expect(windowIconGroups([frame, frame.offsetBy(dx: 30, dy: 0), right, right]) == [[0, 1], [2, 3]])
         #expect(windowIconGroups(Array(repeating: frame, count: 5)) == [[0, 1, 2, 3, 4]])
-    }
-
-    @Test func windowIconsAreOptIn() {
-        #expect(!AeroStripConfig.parse("").iconsFollowWindows)
-        #expect(!AeroStripConfig.parse(AeroStripConfig.defaultText).iconsFollowWindows)
-        #expect(AeroStripConfig.parse("[strip]\nicons-follow-windows = true").iconsFollowWindows)
-    }
-
-    @Test func iconStepsFollowTilesRegardlessOfDrawOrder() {
-        let left = frame.offsetBy(dx: -800, dy: 0)
-        let top = CGRect(x: 0, y: 0, width: 800, height: 200)
-        let bottom = CGRect(x: 0, y: 210, width: 800, height: 390)
-        #expect(windowIconPositions([left]) == [.zero])
-        #expect(windowIconPositions([frame, left]) == [CGPoint(x: 1, y: 0), .zero])
-        #expect(windowIconPositions([bottom, left, top]) == [
-            CGPoint(x: 1, y: 0), CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 1)
-        ])
-        #expect(windowIconPositions([bottom, top, top.offsetBy(dx: -800, dy: 0), bottom.offsetBy(dx: -800, dy: 0)]) == [
-            CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1), .zero
-        ])
-    }
-
-    @Test func separateTileAboveVerticalAccordion() {
-        let positions = windowIconPositions([frame.offsetBy(dx: 0, dy: 60), frame.offsetBy(dx: 0, dy: -610),
-                                             frame, frame.offsetBy(dx: 0, dy: 30)])
-        #expect(positions.allSatisfy { $0.x == 0 })
-        let y = positions.map(\.y)
-        #expect(y[0] == 0 && y[0] < y[3] && y[3] < y[2] && y[2] < y[1])
-        #expect(y[1] - y[2] > y[2] - y[3])
-        #expect(windowIconPositions([frame, frame]) == [.zero, CGPoint(x: 1, y: 0)])
-        let horizontal = windowIconPositions([frame.offsetBy(dx: 30, dy: 0), frame])
-        #expect(horizontal[0].x > 0 && horizontal[0].x < 1 && horizontal[0].y == 0 && horizontal[1] == .zero)
     }
 
     @Test func accordionUsesFocusedWindowAndIgnoresFloatingWindows() throws {

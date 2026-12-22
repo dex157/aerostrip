@@ -1,6 +1,6 @@
 import AppKit
 
-/// Borderless, non-activating, transparent panel for overlays that appear on every Space.
+/// Borderless, non-activating, transparent panel for overlays that appear on every Space except full-screen ones.
 enum OverlayPanel {
     /// By default, a panel hides when its app deactivates. The app is active only occasionally, such as
     /// during Settings or focus release on an empty stage, so overlays stay visible when it deactivates.
@@ -14,7 +14,7 @@ enum OverlayPanel {
         panel.hasShadow = hasShadow
         if let ignoresMouseEvents { panel.ignoresMouseEvents = ignoresMouseEvents }
         panel.level = level
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .transient, .ignoresCycle, .fullScreenAuxiliary]
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .transient, .ignoresCycle]
         return panel
     }
 }

@@ -116,63 +116,13 @@ func windowIconGroups(_ frames: [CGRect]) -> [[Int]] {
     return groups
 }
 
-/// Positions in icon steps from the bottom left, independent of the strip's screen edge.
-/// A window spanning a split is centered alongside the smaller windows.
-func windowIconPositions(_ framesAX: [CGRect]) -> [CGPoint] {
-    var positions = Array(repeating: CGPoint.zero, count: framesAX.count)
-    func arrange(_ indices: [Int]) -> CGSize {
-        guard indices.count > 1 else { return CGSize(width: 1, height: 1) }
-        for horizontal in [true, false] {
-            func start(_ i: Int) -> CGFloat { horizontal ? framesAX[i].minX : -framesAX[i].maxY }
-            func end(_ i: Int) -> CGFloat { horizontal ? framesAX[i].maxX : -framesAX[i].minY }
-            let sorted = indices.sorted { start($0) < start($1) }
-            var boundary = end(sorted[0])
-            for split in 1..<sorted.count {
-                if boundary <= start(sorted[split]) {
-                    let first = Array(sorted[..<split]), second = Array(sorted[split...])
-                    let a = arrange(first), b = arrange(second)
-                    let size = horizontal ? CGSize(width: a.width + b.width, height: max(a.height, b.height))
-                                          : CGSize(width: max(a.width, b.width), height: a.height + b.height)
-                    for i in first {
-                        if horizontal { positions[i].y += (size.height - a.height) / 2 }
-                        else { positions[i].x += (size.width - a.width) / 2 }
-                    }
-                    for i in second {
-                        positions[i].x += horizontal ? a.width : (size.width - b.width) / 2
-                        positions[i].y += horizontal ? (size.height - b.height) / 2 : a.height
-                    }
-                    return size
-                }
-                boundary = max(boundary, end(sorted[split]))
-            }
-        }
-        // Pack an accordion more tightly than adjacent tiles. Coincident windows keep a row.
-        let centers = indices.reduce(CGRect.null) { bounds, i in
-            bounds.union(CGRect(x: framesAX[i].midX, y: framesAX[i].midY, width: 0, height: 0))
-        }
-        let vertical = centers.height > centers.width
-        let pitch: CGFloat = centers.size == .zero ? 1 : 0.65
-        let sorted = indices.sorted {
-            vertical ? framesAX[$0].midY > framesAX[$1].midY : framesAX[$0].midX < framesAX[$1].midX
-        }
-        for (step, i) in sorted.enumerated() {
-            let offset = CGFloat(step) * pitch
-            positions[i] = vertical ? CGPoint(x: 0, y: offset) : CGPoint(x: offset, y: 0)
-        }
-        let span = 1 + CGFloat(indices.count - 1) * pitch
-        return vertical ? CGSize(width: 1, height: span) : CGSize(width: span, height: 1)
-    }
-    _ = arrange(Array(framesAX.indices))
-    return positions
-}
-
 /// A card's application icons, their dock badges and the row poses they follow.
 private struct StripIconRowPlan {
     let icons: [MacOSWorkspaceVisualAdapter.PreviewApplicationIcon]
     let badges: [(image: CGImage, size: CGSize, visibleUnitRect: CGRect)?]
     let decorationScale: CGFloat
-    let positions: [CGPoint]
-    let verticalStep: CGFloat
+    /// Distance of each icon from the row origin, in icon steps.
+    let columns: [CGFloat]
     let badgeWidths: [CGFloat]
     let row: IconRow?
     let movingRows: [IconRow]
@@ -181,12 +131,11 @@ private struct StripIconRowPlan {
 }
 
 extension MacOSWorkspaceVisualAdapter {
-    func renderStrip(_ model: StripRenderModel, layout: StripLayout, iconsFollowWindows: Bool, snapshotsEnabled: Bool) {
+    func renderStrip(_ model: StripRenderModel, layout: StripLayout, snapshotsEnabled: Bool) {
         guard let panel, let root = panel.contentView?.layer else { return }
         let began = CACurrentMediaTime()
         let animated = settings.stripAnimationsEnabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let style = StripStyle(scale: panel.backingScaleFactor, animated: animated,
-                               iconsFollowWindows: iconsFollowWindows, snapshotsEnabled: snapshotsEnabled)
+        let style = StripStyle(scale: panel.backingScaleFactor, animated: animated, snapshotsEnabled: snapshotsEnabled)
         if renderedStyle == style, self.layout == layout, model.shiftPlan == nil, model.dropInStageKey == nil,
            slotLayers.values.allSatisfy({ $0.opacity == 1 }) {
             if snapshotsEnabled { refreshThumbnails() }
@@ -301,13 +250,13 @@ extension MacOSWorkspaceVisualAdapter {
         func addRow(_ windows: [StripWindowLayout]?) {
             let iconRow = layOutSlotIconRow(slot, windows: windows, badged: &badged,
                                            card: card, scales: scales, layers: &layers, pass: pass)
-            if !pass.style.snapshotsEnabled, let windows {
+            if let windows {
                 fillWindows(windows, card: card, icons: iconRow, rankScale: scales.rankScale)
             }
             addSlotIcons(at: slotIndex, card: card, scales: scales, iconRow: iconRow, layers: layers, pass: &pass)
         }
         if pass.style.snapshotsEnabled {
-            addRow(pass.style.iconsFollowWindows ? Array(slot.windowsInDesktopOrder.prefix(4)) : nil)
+            addRow(nil)
         } else {
             let windows = slot.windowsInDesktopOrder
             for group in windowIconGroups(windows.map(\.frameAX)) {
@@ -506,6 +455,7 @@ extension MacOSWorkspaceVisualAdapter {
         return (scale, pose(.identity, scales.rankScale), zip(card.projections, scales.movingScales).map(pose))
     }
 
+    /// `windows` are the windows that share one centered row; nil lays out one corner row for the whole card.
     private func layOutSlotIconRow(_ slot: StripSlotLayout, windows: [StripWindowLayout]?, badged: inout Set<URL>,
                                    card: StripSlotCard, scales: StripSlotScales,
                                    layers: inout StripSlotLayers, pass: StripRenderPass) -> StripIconRowPlan {
@@ -515,12 +465,7 @@ extension MacOSWorkspaceVisualAdapter {
         let (rankScale, movingScales, anchors, movingAnchors) =
             (scales.rankScale, scales.movingScales, scales.anchors, scales.movingAnchors)
         let pids = windows?.map(\.pid) ?? Array(slot.applicationPIDsInDesktopOrder.prefix(4))
-        var frames: [CGRect] = []
-        let icons = pids.enumerated().compactMap { index, pid -> PreviewApplicationIcon? in
-            guard let icon = previewApplicationIcon(for: pid, scale: rasterScale, framed: !pass.style.snapshotsEnabled) else { return nil }
-            if let windows { frames.append(windows[index].frameAX) }
-            return icon
-        }
+        let icons = pids.compactMap { previewApplicationIcon(for: $0, scale: rasterScale, framed: !pass.style.snapshotsEnabled) }
         if icons.count != pids.count || icons.contains(where: { $0.scale != rasterScale }) {
             renderedStyle = nil // retry missing resources
         }
@@ -532,33 +477,22 @@ extension MacOSWorkspaceVisualAdapter {
             }
         }
         let badgeWidths = badges.compactMap { $0?.size.width }
-        if !pass.style.snapshotsEnabled, let windows {
+        if let windows {
             let bounds = windows.reduce(CGRect.null) { $0.union($1.itemRect) }
             let line = centeredIconRow(in: bounds, count: icons.count, card: card, scales: scales, pass: pass)
             return StripIconRowPlan(icons: icons, badges: badges, decorationScale: line.scale,
-                                    positions: icons.indices.map { CGPoint(x: $0, y: 0) },
-                                    verticalStep: 0, badgeWidths: badgeWidths, row: line.row,
+                                    columns: icons.indices.map { CGFloat($0) }, badgeWidths: badgeWidths, row: line.row,
                                     movingRows: line.moving, spacedRows: line.moving, rowTimes: nil)
         }
-        var positions = windows == nil ? icons.indices.map { CGPoint(x: $0, y: 0) } : windowIconPositions(frames)
-        let columns = positions.map(\.x).max() ?? 0
-        let rows = positions.map(\.y).max() ?? 0
-        if !model.onLeft {
-            for i in positions.indices { positions[i].x = columns - positions[i].x }
-        }
+        let lastColumn = max(0, icons.count - 1)
+        let columns = icons.indices.map { CGFloat(model.onLeft ? $0 : lastColumn - $0) }
         let step = icons.count >= 4 ? 19 : iconStep
-        var decorationScale = pass.decorationScale
-        if rows > 0 {
-            // Reserve half the title plus a gap. The bottom icon is lifted by half its side minus 4,
-            // and its counter extends 1 point above the icon.
-            let room = card.geom.itemSize.height / rankScale - 14 * decorationScale
-            decorationScale = min(decorationScale, max(0.65, room / (iconSize - 3 + rows * step)))
-        }
+        let decorationScale = pass.decorationScale
         let iconSide = iconSize * decorationScale
         let spacing = step * decorationScale
         let labelSpacing = badgeWidths.count > 1 ? ((badgeWidths.max() ?? 0) + 2) * decorationScale : 0
         let minHorizontal = max(iconSide / 3, labelSpacing)
-        let intervals = max(1, columns)
+        let intervals = CGFloat(max(1, lastColumn))
         func iconRow(_ anchors: StripDecorationAnchors, scale: CGFloat, minimum: CGFloat) -> IconRow? {
             guard let corner = anchors.iconCenter(distance: (iconSize / 2 - 7) * decorationScale,
                                                   lift: (iconSize / 2 - 4) * decorationScale) else { return nil }
@@ -596,8 +530,8 @@ extension MacOSWorkspaceVisualAdapter {
                 }
             }
         }
-        return StripIconRowPlan(icons: icons, badges: badges, decorationScale: decorationScale, positions: positions,
-                                verticalStep: spacing, badgeWidths: badgeWidths, row: row,
+        return StripIconRowPlan(icons: icons, badges: badges, decorationScale: decorationScale, columns: columns,
+                                badgeWidths: badgeWidths, row: row,
                                 movingRows: movingRows, spacedRows: spacedRows, rowTimes: rowTimes)
     }
 
@@ -621,18 +555,14 @@ extension MacOSWorkspaceVisualAdapter {
                 pass.iconFrames[frame].append((slotIndex, rect.offsetBy(dx: 0, dy: offset)))
             }
         }
-        // Counters on different rows can share a column. Fit each pair along either axis.
         let labeled = badges.indices.filter { badges[$0] != nil }
         let badgeWidth = iconRow.badgeWidths.max() ?? 0
-        let badgeHeight = badges.compactMap { $0?.size.height }.max() ?? 0
         func badgeScale(_ row: IconRow) -> CGFloat {
             var result = decorationScale
             for (index, i) in labeled.enumerated() {
                 for j in labeled.dropFirst(index + 1) {
-                    let a = iconRow.positions[i], b = iconRow.positions[j]
-                    let dx = (a.x - b.x) * row.step.dx
-                    let dy = a.y == b.y ? 0 : (a.x - b.x) * row.step.dy + (a.y - b.y) * iconRow.verticalStep
-                    result = min(result, max(abs(dx) / (badgeWidth + 2), abs(dy) / (badgeHeight + 2)))
+                    let dx = (iconRow.columns[i] - iconRow.columns[j]) * row.step.dx
+                    result = min(result, abs(dx) / (badgeWidth + 2))
                 }
             }
             return result
@@ -640,10 +570,9 @@ extension MacOSWorkspaceVisualAdapter {
         guard let row else { return }
         let unreadScale = labeled.count < 2 ? decorationScale : movingRows.reduce(badgeScale(row)) { min($0, badgeScale($1)) }
         for (k, icon) in icons.enumerated() {
-            let position = iconRow.positions[k]
+            let column = iconRow.columns[k]
             func iconCenter(_ row: IconRow) -> CGPoint {
-                CGPoint(x: row.origin.x + position.x * row.step.dx,
-                        y: row.origin.y + position.x * row.step.dy + position.y * iconRow.verticalStep)
+                CGPoint(x: row.origin.x + column * row.step.dx, y: row.origin.y + column * row.step.dy)
             }
             let layer = CALayer()
             let artwork = pass.style.snapshotsEnabled ? nil : icon.artwork

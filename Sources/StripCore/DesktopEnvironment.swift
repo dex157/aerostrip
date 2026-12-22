@@ -53,9 +53,12 @@ public struct DisplayInfo: Equatable, Sendable {
 public struct DesktopWindowEntry: Equatable, Sendable {
     public let id: WindowID
     public let boundsAX: CGRect
+    /// False for windows on a Space that is not showing.
+    public let isOnScreen: Bool
 
-    public init(id: WindowID, boundsAX: CGRect) {
+    public init(id: WindowID, boundsAX: CGRect, isOnScreen: Bool = true) {
         self.id = id
         self.boundsAX = boundsAX
+        self.isOnScreen = isOnScreen
     }
 }

@@ -66,10 +66,23 @@ final class MacOSWindowCapture: @unchecked Sendable {
         self.store = store
     }
 
-    func stop() {
-        for task in captureTasks.values { task.cancel() }
+    /// Asks for the Screen Recording permission. macOS shows its dialog only the first time.
+    static func requestAccess() {
+        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+    }
+
+    /// Cancels captures in flight and keeps the images already taken.
+    func pause() {
+        for (request, task) in captureTasks {
+            task.cancel()
+            store.finish(request)
+        }
         captureTasks.removeAll()
         timedOutWindow = nil
+    }
+
+    func stop() {
+        pause()
         // A screenshot already in flight must not be published after capture is disabled.
         store.clear()
     }

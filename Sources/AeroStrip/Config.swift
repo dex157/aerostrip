@@ -35,7 +35,6 @@ struct AeroStripConfig: Equatable {
     static let spacingRange: ClosedRange<CGFloat> = 0...48
     var shrink: StripShrink = .down
     var animations = true
-    var iconsFollowWindows = false
     var speed = 0.5
     var damping = 0.5
     /// 0 is half the default, 0.5 is the default, 1 is double, on a log scale.
@@ -49,7 +48,7 @@ struct AeroStripConfig: Equatable {
     static func scale<T: BinaryFloatingPoint>(_ t: T) -> T {
         T(pow(2.0, 2 * Double(min(max(t, 0), 1)) - 1))
     }
-    var snapshotsEnabled = true
+    var snapshotsEnabled = false
     var snapshotInterval: TimeInterval = 3
 
     static let defaultText = """
@@ -76,8 +75,6 @@ struct AeroStripConfig: Equatable {
     perspective = 1.0
     # Cards shrink along the strip: "down" toward the bottom of the screen, "up" toward the top, "off" keeps them all the same size.
     shrink = "down"
-    # Arrange up to four icons in the usual bottom corner to match the workspace's window layout.
-    icons-follow-windows = false
 
     [physics]
     # Spring physics of the strip: the card drop and the cards shifting.
@@ -90,8 +87,9 @@ struct AeroStripConfig: Equatable {
     damping = 0.5
 
     [snapshots]
-    # Set to false to skip capture and show window outlines with centered icons and Dock badges.
-    enabled = true
+    # Set to true to show live window previews. macOS then asks for the Screen Recording permission and shows
+    # its recording indicator during captures. false shows window outlines with app icons and Dock badges.
+    enabled = false
     # Refresh visible cards every N seconds (minimum 0.5). Set to 0 for capture on entry only.
     interval = 3
 
@@ -151,8 +149,6 @@ struct AeroStripConfig: Equatable {
                 if let v = string.flatMap(StripShrink.init(rawValue:)) { config.shrink = v } else { warn(number, "shrink: \"down\", \"up\" or \"off\"") }
             case "physics.enabled":
                 if let v = bool { config.animations = v } else { warn(number, "enabled: true or false") }
-            case "strip.icons-follow-windows":
-                if let v = bool { config.iconsFollowWindows = v } else { warn(number, "icons-follow-windows: true or false") }
             case "physics.speed":
                 if let v = number_ { config.speed = min(max(v, 0), 1) } else { warn(number, "speed: a number 0…1") }
             case "physics.damping":

@@ -6,6 +6,7 @@ struct AeroWindow: Decodable, Equatable {
     let workspace: String
     let layout: String
     let pid: Int32
+    var isNativeFullScreen: Bool { layout == "macos_native_fullscreen" }
     enum CodingKeys: String, CodingKey { case id = "window-id", workspace, layout = "window-parent-container-layout", pid = "app-pid" }
 }
 
