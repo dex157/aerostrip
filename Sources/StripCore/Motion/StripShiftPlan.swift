@@ -1,47 +1,34 @@
 import Foundation
 
-/// Top to bottom, Y up. A new top card is airborne until contact. All other
-/// cards make room from t=0, including those that start at their destination.
+/// Top to bottom, Y up. A new top card falls into the row and springs like the others. They make room from t=0,
+/// including those that start at their destination.
 package struct StripShiftPlan: Equatable, Sendable {
+    /// Height of a drop at the default card size.
+    static let dropHeight: CGFloat = 144
+
     package let duration: TimeInterval
-    package let drop: StripDropInMotion?
+    /// Whether the first card is new and falls from above.
+    package let drops: Bool
     package let physics: MotionPhysics
     /// -1 plays the plan upside down, for a strip pinned to the top.
     private var direction: CGFloat = 1
     private let springs: StripSprings
     private let shape: SpringPlan?
-    private let first: Int
 
     init(physics: MotionPhysics, offsets: [CGFloat], dropHeight: CGFloat, reshaping: Bool,
          contacts: [StripClearance], velocities: [CGFloat]) {
         self.physics = physics
-        let falling = dropHeight.isFinite && dropHeight > 0 && !offsets.isEmpty
-        first = falling ? 1 : 0
-        let x = offsets.dropFirst(first).map { $0.isFinite ? Double($0) : 0 }
-        shape = reshaping && !x.isEmpty ? SpringPlan(physics, role: .cardShift, start: 1, target: 0) : nil
-        // The airborne top card is independent until impact.
-        let pairs = Array(contacts.dropFirst(first))
-        let speeds = velocities.dropFirst(first).map { $0.isFinite ? Double($0) : 0 }
-        var liveDrop: StripDropInMotion?
-        var ceiling: ((Double, Double) -> Double)?
-        if falling, let pair = contacts.first, let offset = x.first {
-            let height = max(dropHeight, pair.minimumDropHeight(over: offset, remaining: shape == nil ? 0 : 1))
-            let fall = StripDropInMotion(physics: physics, height: height)
-            liveDrop = fall
-            let allowance = max(0, pair.minimum(at: 0))
-            let lastAirborneSample = floor(fall.duration / MotionSampling.step) * MotionSampling.step
-            ceiling = { time, remaining in
-                // The sample interval straddling contact must also clear the
-                // landed card. Later rebounds still see the same boundary.
-                let y = time >= lastAirborneSample ? 0 : fall.offset(at: time)
-                return y - pair.minimum(at: remaining, dropOffset: y) + allowance
-            }
+        drops = dropHeight.isFinite && dropHeight > 0 && !offsets.isEmpty
+        var x = offsets.map { $0.isFinite ? Double($0) : 0 }
+        var speeds = velocities.map { $0.isFinite ? Double($0) : 0 }
+        shape = reshaping ? SpringPlan(physics, role: .cardShift, start: 1, target: 0) : nil
+        if drops {
+            // Start above a previous drop that has not come down yet.
+            let clear = contacts.first?.minimumDropHeight(over: x[1], remaining: shape == nil ? 0 : 1) ?? 0
+            (x[0], speeds[0]) = (max(dropHeight, clear), 0)
         }
-        springs = StripSprings(physics, offsets: x, velocities: speeds,
-                               contacts: pairs, shape: shape, ceiling: ceiling)
-        // A single card has no neighboring pair.
-        drop = falling ? liveDrop ?? StripDropInMotion(physics: physics, height: dropHeight) : nil
-        duration = max(springs.duration, shape?.settleTime ?? 0, drop?.duration ?? 0)
+        springs = StripSprings(physics, offsets: x, velocities: speeds, contacts: contacts, shape: shape, drops: drops)
+        duration = max(springs.duration, shape?.settleTime ?? 0)
     }
 
     func mirrored() -> StripShiftPlan {
@@ -51,21 +38,19 @@ package struct StripShiftPlan: Equatable, Sendable {
     }
 
     package func offset(at elapsed: TimeInterval, index: Int) -> CGFloat {
-        if index == 0, let drop { return direction * drop.offset(at: elapsed) }
-        return direction * springs.state(index - first, at: elapsed).position
+        direction * springs.state(index, at: elapsed).position
     }
 
     package func velocity(at elapsed: TimeInterval, index: Int) -> CGFloat {
         guard elapsed >= 0, elapsed < duration else { return 0 }
-        if index == 0, let drop { return elapsed < drop.duration ? -direction * drop.speed(at: elapsed) : 0 }
-        return direction * springs.state(index - first, at: elapsed).velocity
+        return direction * springs.state(index, at: elapsed).velocity
     }
 
     /// Projection and rank scale have their own spring when the shape changes.
     /// A neighbor can push a nearly stationary card much farther than its initial
     /// displacement, so dividing by that displacement would magnify the shear.
     package func remaining(at elapsed: TimeInterval, index: Int) -> CGFloat {
-        if index >= first, let shape {
+        if let shape, !(drops && index == 0) {
             // Use the same linear interpolation as the constrained centers.
             guard elapsed > 0 else { return 1 }
             guard elapsed < duration else { return 0 }
@@ -80,7 +65,7 @@ package struct StripShiftPlan: Equatable, Sendable {
     }
 
     package static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.physics == rhs.physics && lhs.springs == rhs.springs && lhs.drop == rhs.drop
+        lhs.physics == rhs.physics && lhs.springs == rhs.springs && lhs.drops == rhs.drops
             && (lhs.shape == nil) == (rhs.shape == nil)
     }
 }

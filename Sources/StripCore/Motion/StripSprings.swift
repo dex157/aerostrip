@@ -3,23 +3,29 @@ import Foundation
 /// A row of equal masses, each tethered to its target and linked to both neighbors.
 /// Coordinates are displacements from rest, in points.
 struct StripSprings: Equatable, Sendable {
+    /// A falling card is pulled no harder than by a card spring stretched by this share of a drop. It gathers speed like
+    /// a fall and slows down before its place, instead of hitting the row.
+    private static let fallPull = 0.08
     /// Displacements below this count as rest.
     private static let tolerance = 0.05
     private let tracks: [[Double]]
     var duration: TimeInterval { Double((tracks.first?.count ?? 1) - 1) * MotionSampling.step }
 
     init(_ physics: MotionPhysics, offsets: [Double], velocities: [Double],
-         contacts: [StripClearance], shape: SpringPlan?, ceiling: ((Double, Double) -> Double)?) {
+         contacts: [StripClearance], shape: SpringPlan?, drops: Bool) {
         let omega = sqrt(physics.stiffness / physics.mass) * SpringPlan.Role.cardShift.frequencyScale
         let damping = 2 * physics.dampingRatio * omega
         let stiffness = omega * omega
         let coupling = stiffness * 0.6
+        let pull = Self.fallPull * Double(StripShiftPlan.dropHeight) * stiffness
+        // The first card of the row that holds on to its neighbors. A falling one only touches them.
+        let linked = drops ? 1 : 0
         var x = offsets
         var v = velocities
         // An overlap already present in the input is a placement correction,
         // not an impact over the first 1/240 s. Keep the initial velocities.
         if !contacts.isEmpty {
-            Self.resolveContacts(contacts, remaining: shape == nil ? 0 : 1, x: &x, v: &v, dt: nil)
+            Self.resolveContacts(contacts, remaining: shape == nil ? 0 : 1, x: &x, v: &v, dt: nil, drops: drops)
         }
         // A vacated rank changes the intended spacing between real cards.
         // Follow that spacing with the same free spring as the row. Only
@@ -31,7 +37,7 @@ struct StripSprings: Equatable, Sendable {
         // Semi-implicit Euler, two substeps per sample. Even the fastest alternating
         // mode at the stiffest/lightest setting has omega * dt below 0.2.
         let dt = MotionSampling.step / 2
-        let reshapeUntil = contacts.isEmpty && ceiling == nil ? 0 : shape?.settleTime ?? 0
+        let reshapeUntil = contacts.isEmpty ? 0 : shape?.settleTime ?? 0
         for frame in 0..<240 {
             guard Double(frame) * MotionSampling.step < reshapeUntil ||
                     x.indices.contains(where: { hypot(x[$0], v[$0] / omega) > Self.tolerance }) else { break }
@@ -40,22 +46,22 @@ struct StripSprings: Equatable, Sendable {
                     func strain(_ neighbor: Int) -> Double {
                         x[neighbor] - x[i] - (initial[neighbor] - initial[i]) * free
                     }
-                    let above = i > 0 ? strain(i - 1) : 0
-                    let below = i + 1 < x.count ? strain(i + 1) : 0
-                    v[i] += (coupling * (above + below) - stiffness * x[i] - damping * v[i]) * dt
+                    let above = i > linked ? strain(i - 1) : 0
+                    let below = i >= linked && i + 1 < x.count ? strain(i + 1) : 0
+                    let force = coupling * (above + below) - stiffness * x[i] - damping * v[i]
+                    v[i] += (i < linked ? max(force, -pull) : force) * dt
                 }
                 freeVelocity -= (stiffness * free + damping * freeVelocity) * dt
                 free += freeVelocity * dt
                 for i in x.indices { x[i] += v[i] * dt }
-                if !contacts.isEmpty || ceiling != nil {
+                if !contacts.isEmpty {
                     let time = Double(frame * 2 + substep) * dt
                     let remaining = shape?.sample(at: time).position ?? 0
                     // Centers interpolate linearly between samples, but the
                     // projected gap does not. Reserve half the solver's spatial
                     // tolerance while the edges are changing, never at rest.
                     let margin = remaining == 0 ? 0 : Self.tolerance / 2
-                    Self.resolveContacts(contacts, remaining: remaining, x: &x, v: &v, dt: dt, margin: margin,
-                                         ceiling: ceiling?(time, remaining))
+                    Self.resolveContacts(contacts, remaining: remaining, x: &x, v: &v, dt: dt, margin: margin, drops: drops)
                 }
             }
             for i in x.indices { samples[i].append(x[i]) }
@@ -68,11 +74,11 @@ struct StripSprings: Equatable, Sendable {
     /// pool adjacent overlapping groups at their mean (isotonic regression).
     /// The equal and opposite corrections also transfer momentum for the next step.
     private static func resolveContacts(_ contacts: [StripClearance], remaining: Double,
-                                        x: inout [Double], v: inout [Double], dt: Double?, margin: Double = 0,
-                                        ceiling: Double? = nil) {
+                                        x: inout [Double], v: inout [Double], dt: Double?, margin: Double = 0, drops: Bool) {
         var shifts = [0.0]
-        for pair in contacts {
-            shifts.append(shifts.last! + pair.minimum(at: remaining) + margin)
+        for (i, pair) in contacts.enumerated() {
+            // The falling card is sheared by its height.
+            shifts.append(shifts.last! + pair.minimum(at: remaining, dropOffset: drops && i == 0 ? x[0] : nil) + margin)
         }
         var groups: [(mean: Double, count: Int)] = []
         for i in x.indices {
@@ -87,18 +93,10 @@ struct StripSprings: Equatable, Sendable {
         }
         var start = 0
         for group in groups {
-            // The falling card is prescribed. Bound the pooled row from
-            // above, carrying the correction through every touching neighbor.
-            let mean = min(group.mean, ceiling ?? .infinity)
-            if group.count > 1 || mean < group.mean {
+            if group.count > 1 {
                 for i in start..<(start + group.count) {
-                    let corrected = mean - shifts[i]
-                    if let dt {
-                        // Only the equal-mass solve exchanges momentum. At the
-                        // ceiling stop upward motion without kicking the row down.
-                        v[i] += (group.mean - shifts[i] - x[i]) / dt
-                        if mean < group.mean { v[i] = min(0, v[i]) }
-                    }
+                    let corrected = group.mean - shifts[i]
+                    if let dt { v[i] += (corrected - x[i]) / dt }
                     x[i] = corrected
                 }
             }

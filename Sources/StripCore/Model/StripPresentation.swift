@@ -92,7 +92,7 @@ extension StripShiftPlan {
                 offsets[i] = offsets[i - 1] - max(0, contacts[i - 1].minimum(at: 1))
             }
         }
-        self.init(physics: physics, offsets: offsets, dropHeight: dropsFirst ? StripDropInMotion.height * new.sizeScale : 0,
+        self.init(physics: physics, offsets: offsets, dropHeight: dropsFirst ? StripShiftPlan.dropHeight * new.sizeScale : 0,
                   reshaping: reshaping, contacts: contacts, velocities: new.slots.map { origins[$0.key]?.velocity ?? 0 })
     }
 }

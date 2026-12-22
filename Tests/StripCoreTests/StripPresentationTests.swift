@@ -7,6 +7,7 @@ private struct Strip {
     static let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
 
     var metrics = StripMetrics()
+    var physics = MotionPhysics.balanced
     private(set) var presentation = StripPresentation.empty
 
     var slots: [StripSlotLayout] { presentation.layout.slots }
@@ -17,7 +18,7 @@ private struct Strip {
         let stages = keys.enumerated().map { index, key in
             StripRenderStage(key: key, windows: [StripRenderWindow(id: WindowID(index), pid: 1, frameAX: Self.screen)])
         }
-        let update = presentation.update(to: stages, in: panel, dropInKey: keys.first, origins: origins, physics: .balanced)
+        let update = presentation.update(to: stages, in: panel, dropInKey: keys.first, origins: origins, physics: physics)
         presentation = update.presentation
         return update
     }
@@ -55,12 +56,34 @@ struct StripPresentationTests {
         }
     }
 
-    @Test func interruptedDropCarriesPositionAndVelocity() throws {
+    /// The top card springs whether the cards below had to move or were already in place.
+    @Test(arguments: [["X", "B", "C"], ["X", "A", "C"], ["X"]])
+    func landedCardSpringsWithTheRow(keys: [String]) throws {
+        var strip = Strip(metrics: StripMetrics(alignment: .bottom, shrink: .off),
+                          physics: MotionPhysics(mass: 1, dampingRatio: 0.55, stiffness: 1296))
+        _ = strip.show(["A", "B", "C"])
+        let plan = try #require(strip.show(keys).shiftPlan)
+        #expect(plan.drops)
+        let times = Array(stride(from: 0, to: plan.duration, by: 1.0 / 120))
+        let dip = try #require(times.map { plan.offset(at: $0, index: 0) }.min())
+        #expect(dip < -3 && dip > -20)
+        // It is no heavier than a card that moves one place down: it slows down before its place.
+        let landing = try #require(times.first { plan.offset(at: $0, index: 0) <= 0 })
+        let top = try #require(times.map { -plan.velocity(at: $0, index: 0) }.max())
+        #expect(-plan.velocity(at: landing, index: 0) < top * 0.7)
+        #expect(keys.indices.allSatisfy { plan.offset(at: plan.duration, index: $0) == 0 })
+    }
+
+    /// In the middle of the fall, and while the landed card gives way.
+    @Test(arguments: [0.5, 1.05])
+    func interruptedDropCarriesPositionAndVelocity(part: Double) throws {
         var strip = Strip()
         _ = strip.show(["A"])
         let first = try #require(strip.show(["B"]).shiftPlan)
         var stopped = strip
-        let time = first.duration / 2
+        let landing = try #require(stride(from: 0, to: first.duration, by: 1.0 / 120).first { first.offset(at: $0, index: 0) <= 0 })
+        let time = landing * part
+        #expect(first.velocity(at: time, index: 0) < 0)
         let y = strip.slots[0].centerY + first.offset(at: time, index: 0)
         let origin = StripMotionOrigin(centerY: y, velocity: first.velocity(at: time, index: 0))
         let next = try #require(strip.show(["C", "B"], origins: ["B": origin]).shiftPlan)

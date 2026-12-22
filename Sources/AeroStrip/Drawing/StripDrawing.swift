@@ -5,6 +5,7 @@ import StripCore
 enum CardStyle {
     static let shadowOpacity: Float = 0.36
     static let decorationEdgeInset: CGFloat = 4
+    static let dropFadeDuration: TimeInterval = 0.20
     static let decorationFadeDuration: TimeInterval = 0.175
 }
 
@@ -131,7 +132,7 @@ struct StripDrawing {
         }
 
         let plan = timeline.plan
-        let drops = index == 0 && plan?.drop != nil
+        let drops = index == 0 && plan?.drops == true
         layers.shift = plan.flatMap { shift(of: slot, at: index, from: displayed, drops: drops, plan: $0) }
         let poses = StripCardPoses(slot, at: index, timeline: timeline, shift: layers.shift,
                                    startScale: timeline.resumed ? displayed?.layers.initialScale : displayed?.decorationScale)
@@ -192,7 +193,6 @@ struct StripDrawing {
             animation.keyTimes = delays.map { NSNumber(value: $0 / duration) }
             animation.duration = duration
         } else {
-            animation.keyTimes = timeline.keyTimes?.map { NSNumber(value: $0) }
             animation.duration = timeline.duration
         }
         animation.calculationMode = .linear
@@ -202,15 +202,16 @@ struct StripDrawing {
 
     /// Starts everything at once and returns when the last movement ends.
     mutating func startAnimations(at published: CFTimeInterval) -> CFTimeInterval? {
-        let drop = timeline.plan?.drop
-        let inheritedDrop = drop != nil && (dropInKey == nil || update.origins.values.contains { $0.velocity != 0 })
+        let drops = timeline.plan?.drops == true
+        let inheritedDrop = drops && (dropInKey == nil || update.origins.values.contains { $0.velocity != 0 })
         let start = drawn.shift?.publish(at: published, sampledAt: now, previous: previousShift, inheritedDrop: inheritedDrop) ?? now
         drawn.letterStart = start
         let shiftStart = drawn.shift?.start ?? now
-        if let drop, published < shiftStart + drop.fadeDuration {
-            fadeIn(dropLayers, from: shiftStart, duration: drop.fadeDuration, timing: CAMediaTimingFunction(name: .easeInEaseOut))
+        if drops, published < shiftStart + CardStyle.dropFadeDuration {
+            fadeIn(dropLayers, from: shiftStart, duration: CardStyle.dropFadeDuration,
+                   timing: CAMediaTimingFunction(name: .easeInEaseOut))
         }
-        fadeInDecorations(ofNewCardsFrom: dropInKey != nil && drop != nil ? shiftStart : now)
+        fadeInDecorations(ofNewCardsFrom: dropInKey != nil && drops ? shiftStart : now)
         for (layer, animation) in pending {
             animation.beginTime = layer.convertTime(start, from: nil)
             layer.add(animation, forKey: animation.keyPath)
@@ -224,7 +225,7 @@ struct StripDrawing {
     /// The decorations of a dropping card fade in with the card itself.
     private mutating func fadeInDecorations(ofNewCardsFrom start: CFTimeInterval) {
         guard style.animations else { return }
-        for (index, slot) in layout.slots.enumerated() where index > 0 || timeline.plan?.drop == nil {
+        for (index, slot) in layout.slots.enumerated() where index > 0 || timeline.plan?.drops != true {
             let fadeStart: CFTimeInterval
             if let displayed = displayed[slot.key] {
                 // The layers are new after every pass. Continue fading from the original start time.
