@@ -57,6 +57,12 @@ struct CardTests {
         #expect(config.snapshotInterval == AeroStripConfig().snapshotInterval)
     }
 
+    @Test func launchReportsWhatIsMissing() {
+        #expect(LaunchCheck.problem(isInstalled: false, isResponding: { true }) == .notInstalled)
+        #expect(LaunchCheck.problem(isInstalled: true, isResponding: { false }) == .notResponding)
+        #expect(LaunchCheck.problem(isInstalled: true, isResponding: { true }) == nil)
+    }
+
     @Test func onlyNativeFullScreenOnTheStripDisplayCounts() {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         func shows(_ layout: String, at bounds: CGRect, onScreen: Bool = true) -> Bool {

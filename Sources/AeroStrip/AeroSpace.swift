@@ -12,8 +12,11 @@ struct AeroWindow: Decodable, Equatable {
 
 /// The `aerospace` command-line client.
 enum Aero {
-    static let executable = ["/opt/homebrew/bin/aerospace", "/usr/local/bin/aerospace"]
-        .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/opt/homebrew/bin/aerospace"
+    /// Looked up on every use: AeroSpace can be installed or moved while AeroStrip runs.
+    static var executable: String {
+        ["/opt/homebrew/bin/aerospace", "/usr/local/bin/aerospace"]
+            .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/opt/homebrew/bin/aerospace"
+    }
 
     static func run(_ args: [String]) -> Data? {
         let process = Process()

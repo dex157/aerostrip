@@ -315,5 +315,5 @@ final class AeroStripController: StripGestureActions {
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let controller = AeroStripController()
-controller.start()
+LaunchCheck.waitForAeroSpace { controller.start() }
 app.run()

@@ -22,6 +22,7 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   and simd. Never import AppKit here. Swift 6 language mode.
 - `Sources/AeroStrip`: the app. Swift 5 language mode.
   - `main.swift`: `AeroStripController`, which connects events, state, capture and drawing.
+  - `LaunchCheck.swift`: the alerts shown when AeroSpace is missing or does not answer.
   - `AeroSpace.swift`: the `aerospace` CLI client and its event subscription.
   - `Config.swift`: the TOML config, its defaults and the file watcher.
   - `StripEnvironment.swift`: screens, the window list and full-screen detection.
