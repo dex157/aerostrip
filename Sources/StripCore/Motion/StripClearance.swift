@@ -41,16 +41,6 @@ struct StripClearance {
         return max(required.x, required.y)
     }
 
-    // A rapid repeat can find the previous drop still above the top slot.
-    // Raise only the unseen new card. At each end of the shared span the
-    // gap is affine in drop height, including the far edge's shear.
-    func minimumDropHeight(over offset: Double, remaining: Double) -> Double {
-        let start = separations(at: remaining, dropOffset: 0)
-        let unit = separations(at: remaining, dropOffset: 1)
-        let heights = (offset + start) / (1 + start - unit)
-        return max(heights.x, heights.y)
-    }
-
     private func separations(at remaining: Double, dropOffset: Double?) -> SIMD2<Double> {
         // Width changes with rank. Interpolate the corners before measuring
         // the gap, since the common span and both slopes change in flight.

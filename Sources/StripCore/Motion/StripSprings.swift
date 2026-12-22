@@ -22,10 +22,10 @@ struct StripSprings: Equatable, Sendable {
         let linked = drops ? 1 : 0
         var x = offsets
         var v = velocities
-        // An overlap already present in the input is a placement correction,
-        // not an impact over the first 1/240 s. Keep the initial velocities.
-        if !contacts.isEmpty {
-            Self.resolveContacts(contacts, remaining: shape == nil ? 0 : 1, x: &x, v: &v, dt: nil, drops: drops)
+        // Cards can overlap at the start: a new one appears among those still in the air. Let them part along with the
+        // row, so that no visible card jumps.
+        let overlaps = zip(contacts.indices, Self.separations(contacts, remaining: shape == nil ? 0 : 1, x: x, drops: drops)).map {
+            max(0, $1 - (x[$0] - x[$0 + 1]))
         }
         // A vacated rank changes the intended spacing between real cards.
         // Follow that spacing with the same free spring as the row. Only
@@ -61,7 +61,10 @@ struct StripSprings: Equatable, Sendable {
                     // projected gap does not. Reserve half the solver's spatial
                     // tolerance while the edges are changing, never at rest.
                     let margin = remaining == 0 ? 0 : Self.tolerance / 2
-                    Self.resolveContacts(contacts, remaining: remaining, x: &x, v: &v, dt: dt, margin: margin, drops: drops)
+                    let separations = zip(Self.separations(contacts, remaining: remaining, x: x, drops: drops), overlaps).map {
+                        $0 + margin - $1 * max(0, free)
+                    }
+                    Self.resolveContacts(separations, x: &x, v: &v, dt: dt)
                 }
             }
             for i in x.indices { samples[i].append(x[i]) }
@@ -70,16 +73,19 @@ struct StripSprings: Equatable, Sendable {
         tracks = samples
     }
 
+    /// How far each card has to stay above the next one. The falling card is sheared by its height.
+    private static func separations(_ contacts: [StripClearance], remaining: Double, x: [Double], drops: Bool) -> [Double] {
+        contacts.enumerated().map { i, pair in
+            pair.minimum(at: remaining, dropOffset: drops && i == 0 ? x[0] : nil)
+        }
+    }
+
     /// Equal-mass inelastic contact. Subtract the required separations, then
     /// pool adjacent overlapping groups at their mean (isotonic regression).
     /// The equal and opposite corrections also transfer momentum for the next step.
-    private static func resolveContacts(_ contacts: [StripClearance], remaining: Double,
-                                        x: inout [Double], v: inout [Double], dt: Double?, margin: Double = 0, drops: Bool) {
+    private static func resolveContacts(_ separations: [Double], x: inout [Double], v: inout [Double], dt: Double) {
         var shifts = [0.0]
-        for (i, pair) in contacts.enumerated() {
-            // The falling card is sheared by its height.
-            shifts.append(shifts.last! + pair.minimum(at: remaining, dropOffset: drops && i == 0 ? x[0] : nil) + margin)
-        }
+        for separation in separations { shifts.append(shifts.last! + separation) }
         var groups: [(mean: Double, count: Int)] = []
         for i in x.indices {
             var mean = x[i] + shifts[i]
@@ -96,7 +102,7 @@ struct StripSprings: Equatable, Sendable {
             if group.count > 1 {
                 for i in start..<(start + group.count) {
                     let corrected = group.mean - shifts[i]
-                    if let dt { v[i] += (corrected - x[i]) / dt }
+                    v[i] += (corrected - x[i]) / dt
                     x[i] = corrected
                 }
             }

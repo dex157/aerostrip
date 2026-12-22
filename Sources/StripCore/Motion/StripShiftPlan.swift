@@ -23,9 +23,9 @@ package struct StripShiftPlan: Equatable, Sendable {
         var speeds = velocities.map { $0.isFinite ? Double($0) : 0 }
         shape = reshaping ? SpringPlan(physics, role: .cardShift, start: 1, target: 0) : nil
         if drops {
-            // Start above a previous drop that has not come down yet.
-            let clear = contacts.first?.minimumDropHeight(over: x[1], remaining: shape == nil ? 0 : 1) ?? 0
-            (x[0], speeds[0]) = (max(dropHeight, clear), 0)
+            // The same height even when the previous drop is still in the air. Starting above it would send a quick
+            // series of switches higher and higher.
+            (x[0], speeds[0]) = (dropHeight, 0)
         }
         springs = StripSprings(physics, offsets: x, velocities: speeds, contacts: contacts, shape: shape, drops: drops)
         duration = max(springs.duration, shape?.settleTime ?? 0)

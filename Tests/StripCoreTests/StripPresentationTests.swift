@@ -94,6 +94,30 @@ struct StripPresentationTests {
         #expect(next.velocity(at: 0, index: 1) < fromRest.velocity(at: 0, index: 1))
     }
 
+    /// Each new card appears while the previous ones are still in the air.
+    @Test(arguments: [0.03, 0.1, 0.25])
+    func rapidSwitchesDoNotStackCardsUpwards(gap: Double) throws {
+        var strip = Strip(metrics: StripMetrics(alignment: .bottom, shrink: .off),
+                          physics: MotionPhysics(mass: 1, dampingRatio: 0.55, stiffness: 1296))
+        _ = strip.show(["B", "C"])
+        var origins: [String: StripMotionOrigin] = [:]
+        var ceiling: CGFloat?
+        for keys in [["A", "C"], ["B", "A"], ["C", "B"], ["A", "C"], ["B", "A"], ["C", "B"], ["A", "C"], ["B", "A"]] {
+            let plan = try #require(strip.show(keys, origins: origins).shiftPlan)
+            func centerY(_ index: Int, at time: Double) -> CGFloat { strip.slots[index].centerY + plan.offset(at: time, index: index) }
+            let highest = ceiling ?? centerY(0, at: 0)
+            ceiling = highest
+            for index in keys.indices {
+                #expect(stride(from: 0, through: gap, by: 1.0 / 120).allSatisfy { centerY(index, at: $0) <= highest + 0.001 })
+                // A card that is already visible goes on from where it was.
+                if let origin = origins[keys[index]] { #expect(abs(centerY(index, at: 0) - origin.centerY) < 0.001) }
+            }
+            origins = Dictionary(uniqueKeysWithValues: keys.indices.dropLast().map {
+                (keys[$0], StripMotionOrigin(centerY: centerY($0, at: gap), velocity: plan.velocity(at: gap, index: $0)))
+            })
+        }
+    }
+
     @Test func cardsTouchTheScreenEdgePlusMargin() throws {
         for edge in [StripEdge.left, .right] {
             let panel = StripPanelGeometry(visibleAX: Strip.screen, coordinates: ScreenCoordinateSpace(primaryHeight: Strip.screen.height),
