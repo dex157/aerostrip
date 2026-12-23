@@ -15,11 +15,13 @@ struct ConfigTests {
     }
 
     @Test func snapshotsCanBeDisabledIndependentlyOfTheTimer() {
-        #expect(AeroStripConfig.parse("[snapshots]\nenabled = true\ninterval = 0").config.snapshotsEnabled)
+        let untimed = AeroStripConfig.parse("[snapshots]\nenabled = true\ninterval = 0").config
+        #expect(untimed.snapshotsEnabled && !untimed.capturesPeriodically)
         let config = AeroStripConfig.parse("[snapshots]\nenabled = false\ninterval = 5").config
-        #expect(!config.snapshotsEnabled)
+        #expect(!config.snapshotsEnabled && !config.capturesPeriodically)
         #expect(config.metrics.minimumWindowSide > 0)
-        #expect(AeroStripConfig.parse("[snapshots]\nenabled = true").config.metrics.minimumWindowSide == 0)
+        let timed = AeroStripConfig.parse("[snapshots]\nenabled = true").config
+        #expect(timed.metrics.minimumWindowSide == 0 && timed.capturesPeriodically)
         #expect(config.snapshotInterval == 5)
         #expect(config.animations)
     }

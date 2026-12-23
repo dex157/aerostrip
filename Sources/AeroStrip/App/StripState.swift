@@ -2,8 +2,8 @@ import CoreGraphics
 import Foundation
 import StripCore
 
-/// What AeroStrip knows about the workspaces. It changes only through the transitions below. They never read the
-/// system: they take what was read, and those that react to an event return what to do about it.
+/// What AeroStrip knows about the workspaces, and whether that is being read again. It changes only through the
+/// transitions below. They never read the system: they take what was read, and return what to do next.
 struct StripState {
     enum Effect: Equatable {
         /// The strip's display left a macOS full-screen Space.
@@ -11,9 +11,16 @@ struct StripState {
         /// It entered one: remove the strip and pause capture.
         case hideStrip
         /// Redraw from the state as it is. `dropIn` is the workspace whose card drops into the strip.
-        case render(dropIn: String?)
-        /// Read the windows from AeroSpace and WindowServer again.
+        /// `periodicCapture` also renews the snapshots, if the settings ask for that.
+        case render(dropIn: String? = nil, periodicCapture: Bool = false)
+        /// Read the windows from AeroSpace and WindowServer now, and pass the result to `observe`.
+        case readWindows
+        /// Read AeroSpace's bindings and pass them to `configure`.
+        case loadBindings
+        /// Call `refresh` after a delay.
         case refresh(after: TimeInterval)
+        /// Call `placeStrip` after a delay.
+        case placeStrip(after: TimeInterval)
         /// Ask AeroSpace where it is if this predicted switch has not been reported by then.
         case checkPrediction(Prediction, after: TimeInterval)
     }
@@ -24,6 +31,8 @@ struct StripState {
         let to: String
         let deadline: Date
     }
+
+    private enum Reading { case idle, running, runningAgain }
 
     /// Bindings by mode, to tell from a key press where AeroSpace is about to switch.
     private(set) var bindings: [String: [String: String]] = [:]
@@ -36,6 +45,9 @@ struct StripState {
     private var recent: [String] = []
     /// The last window list, used at once when switching workspaces.
     private var windows: [AeroWindow] = []
+    private var reading = Reading.idle
+    /// The timer has ticked since the last successful read.
+    private var periodicCaptureDue = false
 
     init(layout: WorkspaceLayout = WorkspaceLayout()) { self.layout = layout }
 
@@ -61,14 +73,52 @@ struct StripState {
         layout.accordionPadding = accordionPadding
     }
 
-    /// Takes a new window list. `display` is the strip's display, `screens` are all of them.
-    mutating func observe(_ windows: [AeroWindow], entries: [DesktopWindowEntry], display: CGRect?, screens: [CGRect]) -> [Effect] {
+    /// Something changed: the windows have to be read anew. One read at a time: requests made during a read collapse
+    /// into one more after it.
+    mutating func refresh() -> [Effect] {
+        guard reading == .idle else { reading = .runningAgain; return [] }
+        reading = .running
+        return [.readWindows]
+    }
+
+    /// Takes the result of a read. `windows` is nil when AeroSpace did not answer: what is known stays, and a periodic
+    /// capture waits for the next read. `display` is the strip's display, `screens` are all of them.
+    mutating func observe(_ windows: [AeroWindow]?, entries: [DesktopWindowEntry], display: CGRect?, screens: [CGRect]) -> [Effect] {
+        let again = reading == .runningAgain
+        reading = .idle
+        var effects: [Effect] = []
+        if let windows {
+            effects = update(windows, entries: entries, display: display, screens: screens)
+            effects.append(.render(periodicCapture: periodicCaptureDue))
+            periodicCaptureDue = false
+        }
+        return again ? effects + refresh() : effects
+    }
+
+    private mutating func update(_ windows: [AeroWindow], entries: [DesktopWindowEntry], display: CGRect?, screens: [CGRect]) -> [Effect] {
         let wasFullScreen = fullScreen
         self.windows = windows
         layout.record(windows, entries: entries, current: current, screens: screens)
         fullScreen = display.map { showsNativeFullScreen(on: $0, windows: windows, entries: entries) } ?? false
         rankNewWorkspaces()
         return fullScreen == wasFullScreen ? [] : [fullScreen ? .hideStrip : .showStrip]
+    }
+
+    mutating func spaceChanged() -> [Effect] {
+        // AeroSpace can notice a window entering full screen after the Space has changed.
+        refresh() + [.refresh(after: 0.5)]
+    }
+
+    /// The screens changed or woke up. macOS can move windows a little after it reports that, so check once more.
+    mutating func screensChanged() -> [Effect] { placeStrip() + [.placeStrip(after: 1)] }
+
+    /// Puts the strip in its place at once: right after a wake `aerospace` can be slow or not answer at all.
+    mutating func placeStrip() -> [Effect] { [.render()] + refresh() }
+
+    /// The timer polls for what no event reports.
+    mutating func tick() -> [Effect] {
+        periodicCaptureDue = true
+        return refresh() + [.loadBindings]
     }
 
     mutating func handle(_ event: AeroEvent, now: Date) -> [Effect] {
@@ -80,17 +130,17 @@ struct StripState {
             return switchWorkspace(from: from, to: target) + [.checkPrediction(prediction, after: 1.05)]
         case let .focusChanged(workspace, window):
             if let workspace, let window { layout.focused[workspace] = window }
-            return [.refresh(after: 0)]
+            return refresh()
         case let .focusedWorkspaceChanged(from, to):
-            guard let to else { return [.refresh(after: 0)] }
+            guard let to else { return refresh() }
             // Sample the arrived workspace again once AeroSpace has laid its windows out.
-            let refreshes: [Effect] = [.refresh(after: 0), .refresh(after: 0.3)]
+            let refreshes = refresh() + [.refresh(after: 0.3)]
             let expected = prediction.map { $0.to == to && $0.from == from && now < $0.deadline } ?? false
             prediction = nil
             // An expected switch is on screen since the key was pressed.
             return expected ? refreshes : switchWorkspace(from: from ?? current ?? "", to: to) + refreshes
         case .windowDetected:
-            return [.refresh(after: 0)]
+            return refresh()
         }
     }
 
@@ -101,7 +151,7 @@ struct StripState {
         prediction = nil
         current = focused ?? current
         rankNewWorkspaces()
-        return [.render(dropIn: nil)]
+        return [.render()]
     }
 
     /// Shows the switch at once from the cached window list: the card of `from` drops into the strip.

@@ -26,9 +26,10 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `Motion`: springs, the shift and drop of cards, letters and icon spacing.
   - `Snapshots`: window images.
 - `Sources/AeroStrip`: the app. Swift 5 language mode.
-  - `App`: `StripState` holds what is known about the workspaces and changes only through pure transitions; events
-    return effects. `AeroStripController` reads the system, feeds the state and carries out the effects. `LaunchCheck` shows the alerts
-    when AeroSpace is missing or does not answer.
+  - `App`: `StripState` holds what is known about the workspaces and whether it is being read again. It changes only
+    through pure transitions; every reason to refresh is one, and returns effects. `AeroStripController` observes the
+    system, feeds the state and carries out the effects. `LaunchCheck` shows the alerts when AeroSpace is missing or
+    does not answer.
   - `AeroSpace`: the `aerospace` CLI client, its event subscription, and window positions in hidden workspaces with
     their cache on disk, so they survive a restart.
   - `Config`: the settings, the TOML parser, the file and its watcher.
@@ -42,7 +43,7 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 ## State
 
 - No global variables and no shared mutable state. Logic is a function from values to values; a decision about workspaces
-  belongs in `StripState`, a decision about geometry or motion in StripCore.
+  or about when to read them belongs in `StripState`, a decision about geometry or motion in StripCore.
 - A class is for something with a lifetime: a panel, a timer, a process, a cache. It ends with its object, so prefer
   dropping the object to a `stop()` that resets fields.
 - Pass the time, the screen and the settings in as parameters. Only the controller and the classes above read them.
@@ -51,8 +52,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 
 - Coordinates: names ending in `AX` are Y down (Accessibility, CGWindowList); names ending in `AppKit` are Y up.
   Convert with `ScreenCoordinateSpace`.
-- Never call the `aerospace` CLI or read the window list on the main thread in response to an event. `refresh()` does
-  it in the background and coalesces calls.
+- Never call the `aerospace` CLI or read the window list on the main thread in response to an event. Return
+  `StripState.refresh()` from the transition: it coalesces requests, and the controller reads in the background.
 - Every capture lights the macOS recording indicator. Capture only when snapshots are enabled and the strip is
   visible, and never in a macOS full-screen Space.
 - "Full screen" means the native macOS one (`macos_native_fullscreen`). `aerospace fullscreen` is an ordinary layout.

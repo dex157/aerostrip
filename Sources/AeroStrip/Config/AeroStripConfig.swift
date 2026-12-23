@@ -26,6 +26,8 @@ struct AeroStripConfig: Equatable {
     var snapshotsEnabled = false
     var snapshotInterval: TimeInterval = 3
 
+    var capturesPeriodically: Bool { snapshotsEnabled && snapshotInterval > 0 }
+
     /// Card size, spacing, projection and alignment for the strip geometry.
     var metrics: StripMetrics {
         StripMetrics(cardHeight: size, spacing: spacing, perspective: perspective, alignment: align, shrink: shrink,
