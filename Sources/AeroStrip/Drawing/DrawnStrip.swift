@@ -33,12 +33,15 @@ struct DrawnStrip {
 struct SlotLayers {
     let preview: CALayer
     let foreground: CALayer
+    /// The card's background and windows.
+    let item = CALayer()
     let letterGroup = CALayer()
     let icons = CALayer()
     /// Carries the card's projection during a shift.
     var projection: CALayer?
     var letter: CALayer?
-    var fadeStart: CFTimeInterval?
+    /// The last time the card appeared in the strip.
+    var fade: CardFade?
 
     /// Keeps the wrappers of `previous`, emptied, so that the card does not blink.
     init(reusing previous: SlotLayers?, size: CGSize) {
@@ -52,6 +55,22 @@ struct SlotLayers {
     }
 
     var decorations: [CALayer] { [letterGroup, icons] }
+}
+
+/// How a card appears in the strip. The layers are new after every pass, so a redraw continues the fade from its start.
+struct CardFade {
+    /// A dropping card fades in whole. In other cards only the decorations do.
+    let drops: Bool
+    let start: CFTimeInterval
+
+    var duration: TimeInterval { drops ? 0.20 : 0.175 }
+    var timing: CAMediaTimingFunction {
+        drops ? CAMediaTimingFunction(name: .easeInEaseOut) : CAMediaTimingFunction(controlPoints: 0.55, 0, 0.8, 0.45)
+    }
+
+    func isRunning(at now: CFTimeInterval) -> Bool { now < start + duration }
+
+    func layers(of card: SlotLayers) -> [CALayer] { drops ? [card.item] + card.decorations : card.decorations }
 }
 
 extension DrawnStrip {

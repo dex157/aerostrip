@@ -4,8 +4,6 @@ import StripCore
 /// Constants shared by the parts of a card.
 enum CardStyle {
     static let shadowOpacity: Float = 0.36
-    static let dropFadeDuration: TimeInterval = 0.20
-    static let decorationFadeDuration: TimeInterval = 0.175
 }
 
 /// One drawing pass. It builds the cards' layers from an update and from what is displayed, and collects the
@@ -29,7 +27,6 @@ struct StripDrawing {
     private let cards: [Card]
 
     private(set) var drawn: DrawnStrip
-    private var dropLayers: [CALayer] = []
     private var pending: [(layer: CALayer, animation: CAKeyframeAnimation)] = []
 
     private var size: CGSize { panel.frameAppKit.size }
@@ -64,21 +61,18 @@ struct StripDrawing {
     mutating func drawCards() {
         for card in cards {
             var layers = SlotLayers(reusing: previous[card.slot.key], size: size)
-            let item = drawCard(card, layers: &layers)
+            drawCard(card, layers: &layers)
             addDecorationGroups(card, layers: layers)
             addIcons(card, layers: layers)
             addLetter(card, layers: &layers)
-            if card.motion.drops { dropLayers = [item] + layers.decorations }
             drawn.slots[card.slot.key] = layers
         }
     }
 
     // MARK: Cards
 
-    /// Returns the layer with the card's background and windows.
-    private mutating func drawCard(_ card: Card, layers: inout SlotLayers) -> CALayer {
-        let geometry = card.slot.geometry, motion = card.motion
-        let item = CALayer()
+    private mutating func drawCard(_ card: Card, layers: inout SlotLayers) {
+        let geometry = card.slot.geometry, motion = card.motion, item = layers.item
         item.anchorPoint = .zero
         item.bounds = CGRect(origin: .zero, size: geometry.itemSize)
         item.position = .zero
@@ -99,7 +93,6 @@ struct StripDrawing {
         } else {
             layers.preview.addSublayer(item)
         }
-        return item
     }
 
     private mutating func drawWindows(of card: Card, clippedTo bounds: CGRect) -> [CALayer] {
@@ -161,11 +154,8 @@ struct StripDrawing {
     /// Starts everything at once and returns when the motion ends, or nil when there is none.
     mutating func startAnimations(at published: CFTimeInterval) -> CFTimeInterval? {
         drawn.motion.publish(at: published)
-        let start = drawn.motion.start, dropStart = drawn.motion.dropStart
-        if let dropStart, published < dropStart + CardStyle.dropFadeDuration {
-            fadeIn(dropLayers, from: dropStart, duration: CardStyle.dropFadeDuration, timing: CAMediaTimingFunction(name: .easeInEaseOut))
-        }
-        fadeInDecorations(ofNewCardsFrom: dropStart ?? now)
+        let start = drawn.motion.start
+        fadeInCards(at: published)
         for (layer, animation) in pending {
             animation.beginTime = layer.convertTime(start, from: nil)
             layer.add(animation, forKey: animation.keyPath)
@@ -178,33 +168,29 @@ struct StripDrawing {
         return (pending.map { start + $0.animation.duration } + [shiftEnd].compactMap { $0 }).max()
     }
 
-    /// The decorations of a dropping card fade in with the card itself.
-    private mutating func fadeInDecorations(ofNewCardsFrom start: CFTimeInterval) {
+    private mutating func fadeInCards(at published: CFTimeInterval) {
         guard style.animations else { return }
-        for card in cards where !card.motion.drops {
-            let key = card.slot.key, fadeStart: CFTimeInterval
-            if let previous = previous[key] {
-                // The layers are new after every pass. Continue fading from the original start time.
-                guard let running = previous.fadeStart, now < running + CardStyle.decorationFadeDuration else { continue }
-                fadeStart = running
-            } else {
-                fadeStart = start
+        for card in cards {
+            let key = card.slot.key
+            guard let fade = fade(of: card), fade.isRunning(at: published), let layers = drawn.slots[key] else { continue }
+            drawn.slots[key]?.fade = fade
+            let animation = CABasicAnimation(keyPath: "opacity")
+            animation.fromValue = 0
+            animation.toValue = 1
+            animation.duration = fade.duration
+            animation.timingFunction = fade.timing
+            for layer in fade.layers(of: layers) {
+                animation.beginTime = layer.convertTime(fade.start, from: nil)
+                layer.add(animation, forKey: "opacity")
             }
-            fadeIn(drawn.slots[key]?.decorations ?? [], from: fadeStart, duration: CardStyle.decorationFadeDuration,
-                   timing: CAMediaTimingFunction(controlPoints: 0.55, 0, 0.8, 0.45))
-            drawn.slots[key]?.fadeStart = fadeStart
         }
     }
 
-    private func fadeIn(_ layers: [CALayer], from start: CFTimeInterval, duration: TimeInterval, timing: CAMediaTimingFunction) {
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.duration = duration
-        fade.timingFunction = timing
-        for layer in layers {
-            fade.beginTime = layer.convertTime(start, from: nil)
-            layer.add(fade, forKey: "opacity")
-        }
+    /// A card that was in the strip continues the fade it had, even if it no longer drops.
+    private func fade(of card: Card) -> CardFade? {
+        let dropStart = drawn.motion.dropStart
+        if card.motion.drops, let dropStart { return CardFade(drops: true, start: dropStart) }
+        if let previous = previous[card.slot.key] { return previous.fade }
+        return CardFade(drops: false, start: dropStart ?? now)
     }
 }

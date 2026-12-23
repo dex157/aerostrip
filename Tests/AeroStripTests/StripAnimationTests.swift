@@ -16,9 +16,9 @@ struct StripAnimationTests {
         var dropInKey: String? { self == .dropIn ? "B" : nil }
     }
 
-    /// The new layers show the cards where the old ones had them at that instant.
+    /// The new layers show the cards where the old ones had them at that instant, and a card that fades in as bright.
     @Test(arguments: [StripEdge.left, .right], Change.allCases)
-    func aRedrawInTheMiddleOfAShiftDoesNotMoveTheCards(edge: StripEdge, change: Change) throws {
+    func aRedrawInTheMiddleOfAShiftShowsTheCardsAsTheyWere(edge: StripEdge, change: Change) throws {
         for alignment in [StripAlignment.bottom, .top] {
             let strip = try OffscreenStrip(edge: edge, alignment: alignment)
             strip.show(["C"])
@@ -30,7 +30,12 @@ struct StripAnimationTests {
                 strip.show(change.keys, dropInKey: change.dropInKey, narrow: change == .resize)
                 let after = strip.cards()
                 #expect(before["C"] != nil)
-                for (key, card) in before { #expect(after[key]?.isClose(to: card, within: 1) == true, "\(alignment) \(key)") }
+                for (key, card) in before {
+                    let redrawn = try #require(after[key], "\(alignment) \(key)")
+                    #expect(redrawn.isClose(to: card, within: 1), "\(alignment) \(key)")
+                    // Cards that show through each other change the brightest pixel a little.
+                    #expect(abs(redrawn.brightness - card.brightness) <= 8, "\(alignment) \(key)")
+                }
             }
         }
     }
@@ -49,8 +54,10 @@ struct StripAnimationTests {
             let cards = strip.cards()
             for (key, card) in cards {
                 // The dropping card fades in, so at first only a part of it is bright enough to be found.
-                guard let previous = last[key], key != "A" || strip.now > start + CardStyle.dropFadeDuration else { continue }
-                traveled += abs(card.midY - previous.midY)
+                guard let previous = last[key], key != "A" || strip.now > start + CardFade(drops: true, start: start).duration else {
+                    continue
+                }
+                traveled += abs(card.frame.midY - previous.frame.midY)
                 #expect(card.isClose(to: previous, within: 30), "\(key) \(strip.now - start)")
             }
             last = cards
@@ -71,9 +78,14 @@ struct StripAnimationTests {
     }
 }
 
-extension CGRect {
-    fileprivate func isClose(to other: CGRect, within distance: CGFloat) -> Bool {
-        max(abs(minX - other.minX), abs(maxX - other.maxX), abs(minY - other.minY), abs(maxY - other.maxY)) <= distance
+private struct ShownCard: Equatable {
+    var frame: CGRect
+    /// The brightest pixel of the card's color, up to 255.
+    var brightness: Int
+
+    func isClose(to other: ShownCard, within distance: CGFloat) -> Bool {
+        let (a, b) = (frame, other.frame)
+        return max(abs(a.minX - b.minX), abs(a.maxX - b.maxX), abs(a.minY - b.minY), abs(a.maxY - b.maxY)) <= distance
     }
 }
 
@@ -153,8 +165,8 @@ private final class OffscreenStrip {
         CATransaction.flush()
     }
 
-    /// The frames of the cards that are visible now.
-    func cards() -> [String: CGRect] {
+    /// The cards that are visible now.
+    func cards() -> [String: ShownCard] {
         let width = texture.width
         let height = texture.height
         clear()
@@ -165,19 +177,22 @@ private final class OffscreenStrip {
         finish(queue.makeCommandBuffer())
         var pixels = [UInt32](repeating: 0, count: width * height)
         texture.getBytes(&pixels, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        var frames: [String: CGRect] = [:]
+        var cards: [String: ShownCard] = [:]
         pixels.withUnsafeBufferPointer { pixels in
             for y in 0..<height {
                 for x in 0..<width {
                     // The high bits of red, green and blue.
-                    let color = pixels[y * width + x] & 0x808080
+                    let value = pixels[y * width + x]
+                    let color = value & 0x808080
                     guard color != 0, let key = Self.keys[color] else { continue }
                     let pixel = CGRect(x: x, y: y, width: 1, height: 1)
-                    frames[key] = frames[key]?.union(pixel) ?? pixel
+                    let brightness = Int(max(value >> 16 & 0xFF, value >> 8 & 0xFF, value & 0xFF))
+                    let card = cards[key]
+                    cards[key] = ShownCard(frame: card?.frame.union(pixel) ?? pixel, brightness: max(card?.brightness ?? 0, brightness))
                 }
             }
         }
-        return frames
+        return cards
     }
 
     private func clear() {
