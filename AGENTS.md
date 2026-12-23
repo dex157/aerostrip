@@ -34,7 +34,7 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
     does not answer.
   - `AeroSpace`: the `aerospace` CLI client, its event subscription, and window positions in hidden workspaces with
     their cache on disk, so they survive a restart.
-  - `Config`: the settings, the TOML parser, the file and its watcher.
+  - `Config`: the settings, the table of their options, the TOML parser, the file and its watcher.
   - `Desktop`: screens, the window list, full-screen detection and Dock badges.
   - `Capture`: ScreenCaptureKit snapshots and their cache.
   - `Drawing`: `StripView` owns the panel. `DrawnStrip.redraw` decides whether what is asked for is drawn now, waits for the
@@ -66,15 +66,14 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   visible, and never in a macOS full-screen Space.
 - "Full screen" means the native macOS one (`macos_native_fullscreen`). `aerospace fullscreen` is an ordinary layout.
 - The app must work without any permission. Screen Recording is requested only when snapshots are enabled;
-  Accessibility is used only for Dock badges. Without it `DockBadgeMonitor` reads nothing and says nothing, and a new
-  ad-hoc build loses it: check the permission before you look for a bug in the badges. See "Permissions" in `README.md`.
+  Accessibility only when badges are, and only to read them from the Dock. A new ad-hoc build loses both: check the permission before you look for a bug in the badges. See "Permissions" in `README.md`.
 - Use public macOS APIs only.
 - The bundle identifier `io.github.dex157.aerostrip` must not change: granted permissions are tied to it.
 
 ## Changing the config
 
-A new option needs all of these: a property with its default, the commented key in `defaultText`, a case in `ConfigParser`
-with a warning for bad values, a place in `hasSameGeometry` if it changes the panel, a test, and a row in `README.md`.
+A new option needs a property with its default in `AeroStripConfig`, an entry in `ConfigOption.all`, and a row in
+`README.md`. The parser, the warnings and the default file follow from the entry; a test checks the row.
 
 ## Code style
 

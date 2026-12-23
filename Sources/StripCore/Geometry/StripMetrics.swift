@@ -1,14 +1,14 @@
 import CoreGraphics
 
 /// The screen edge the strip sits on.
-package enum StripEdge: String, Sendable { case left, right }
+package enum StripEdge: String, CaseIterable, Sendable { case left, right }
 
 /// Where the column of cards sits in the strip. `.top` puts the most recent card at the bottom of the column,
 /// so new cards rise into it from below.
-package enum StripAlignment: String, Sendable { case center, top, bottom }
+package enum StripAlignment: String, CaseIterable, Sendable { case center, top, bottom }
 
 /// Whether cards shrink along the strip, and toward which screen edge.
-package enum StripShrink: String, Sendable { case down, up, off }
+package enum StripShrink: String, CaseIterable, Sendable { case down, up, off }
 
 /// Card sizes and perspective, derived from the user's settings.
 package struct StripMetrics: Equatable, Sendable {

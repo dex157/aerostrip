@@ -33,6 +33,7 @@ final class AeroStripController {
         observe(Aero.windows(), entries: Desktop.windowList())
         loadBindings()
         subscription = AeroSubscription { [weak self] in self?.handle($0) }
+        if config.badgesEnabled { DockBadgeMonitor.requestAccess() }
         if config.snapshotsEnabled { WindowCapture.requestAccess() }
         startSnapshotTimer()
         NotificationCenter.default.addObserver(
@@ -111,7 +112,7 @@ final class AeroStripController {
         }
     }
 
-    /// Applies a saved `aerostrip.toml`. New geometry rebuilds the strip in its new place.
+    /// Applies a saved `aerostrip.toml`.
     private func reloadConfig() {
         let old = config
         config = configFile.load()
@@ -121,11 +122,12 @@ final class AeroStripController {
             capture.pause()
             capture = WindowCapture()
         }
+        if !old.badgesEnabled && config.badgesEnabled { DockBadgeMonitor.requestAccess() }
         if !old.snapshotsEnabled && config.snapshotsEnabled { WindowCapture.requestAccess() }
         if old.snapshotInterval != config.snapshotInterval || old.snapshotsEnabled != config.snapshotsEnabled {
             startSnapshotTimer()
         }
-        if !config.hasSameGeometry(as: old) { rebuildStrip() }
+        monitorBadges()
         render()
     }
 
@@ -157,7 +159,13 @@ final class AeroStripController {
             view = StripView(icons: icons, onSettled: { [weak self] in self?.send { $0.refresh() } },
                              onClick: { Aero.focus(workspace: $0) })
         }
-        badgeMonitor = state.fullScreen ? nil : badgeMonitor ?? DockBadgeMonitor { [weak self] badges in
+        monitorBadges()
+    }
+
+    /// Reads the badges only while they are shown.
+    private func monitorBadges() {
+        guard config.badgesEnabled, !state.fullScreen else { badgeMonitor = nil; return }
+        badgeMonitor = badgeMonitor ?? DockBadgeMonitor { [weak self] badges in
             guard let self, self.badges != badges else { return }
             self.badges = badges
             self.send { $0.refresh() }
@@ -170,7 +178,8 @@ final class AeroStripController {
                                        metrics: config.metrics, marginX: config.marginX, marginY: config.marginY)
         let stages = state.stages(in: panel.stripAreaAX, capacity: panel.capacity)
         let style = StripStyle(snapshotsEnabled: config.snapshotsEnabled, animations: config.animations,
-                               reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, badges: badges)
+                               reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                               badges: config.badgesEnabled ? badges : [:])
         view.present(stages, in: panel, style: style, dropInKey: dropIn, physics: config.physics, snapshots: capture.snapshots)
         guard config.snapshotsEnabled else { return }
         capture.update(stages, periodic: periodicCapture && config.capturesPeriodically) { [weak self] id, snapshots in

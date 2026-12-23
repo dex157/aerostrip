@@ -15,7 +15,7 @@ struct ConfigFile {
     func load() -> AeroStripConfig {
         if !FileManager.default.fileExists(atPath: url.path) {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? AeroStripConfig.defaultText.write(to: url, atomically: true, encoding: .utf8)
+            try? ConfigOption.defaultFile.write(to: url, atomically: true, encoding: .utf8)
         }
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return AeroStripConfig() }
         let (config, warnings) = AeroStripConfig.parse(text)

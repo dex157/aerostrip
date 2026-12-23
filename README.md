@@ -58,10 +58,11 @@ soon as you save the file.
 | `strip.margin-x`, `strip.margin-y` | `0`, `16` | Gaps between the strip and the screen edges |
 | `strip.size` | `126` | Height of the largest card, 32 to 177 |
 | `strip.spacing` | `16` | Gap between cards, 0 to 48 |
-| `strip.perspective` | `1.0` | Card rotation: 0 is flat, 1 is the full turn |
+| `strip.perspective` | `1` | Card rotation: 0 is flat, 1 is the full turn |
 | `strip.shrink` | `"down"` | Direction in which cards get smaller: `"down"`, `"up"` or `"off"` |
 | `physics.enabled` | `true` | Animations |
 | `physics.speed`, `physics.damping` | `0.5`, `0.5` | Animation speed and bounce, 0 to 1 |
+| `badges.enabled` | `true` | Dock badges on app icons |
 | `snapshots.enabled` | `false` | Live window previews |
 | `snapshots.interval` | `3` | Seconds between preview updates; 0 updates a card only when it enters the strip |
 
@@ -72,8 +73,9 @@ AeroStrip works without any permission. Two features need one:
 - **Screen Recording**, for window previews. macOS asks for it when you set `snapshots.enabled = true`. Restart
   AeroStrip after you allow it. macOS shows its recording indicator while previews update. Previews stay in memory and
   never leave your Mac.
-- **Accessibility**, for Dock badges on app icons. macOS does not ask for it: add AeroStrip yourself in System Settings →
-  Privacy & Security. The name of the section depends on the version of macOS:
+- **Accessibility**, for Dock badges on app icons. macOS asks for it at every launch until you give it. If you do not need
+  the badges, set `badges.enabled = false`. You give it in System Settings → Privacy & Security. The name of the section
+  depends on the version of macOS:
 
   | macOS | Section |
   |---|---|
@@ -81,14 +83,13 @@ AeroStrip works without any permission. Two features need one:
   | 27.0 to 27.2 | Device Control and Data Access |
   | 27.3 or later | System & App Protection Override |
 
-  Click **+**, choose `/Applications/AeroStrip.app` and turn it on. On macOS 27.3 the switch is called *Control Your Entire
+  If AeroStrip is not in the list, click **+** and choose `/Applications/AeroStrip.app`. Then turn it on. On macOS 27.3 the switch is called *Control Your Entire
   Mac and All Apps*. AeroStrip uses this access only to read the badges in the Dock. The section still called
   Accessibility on macOS 27.3 is for screen readers and similar tools, and AeroStrip does not appear there.
 
 ### No badges on the icons
 
-AeroStrip does not report a missing permission: it only shows no badges at all. A copy you build yourself has no permanent
-signature, so a permission given to one build does not apply to the next, even if AeroStrip is still in the list. After
+Without the permission there are no badges at all. A copy you build yourself has no permanent signature, so a permission given to one build does not apply to the next, even if AeroStrip is still in the list. After
 you install a new build, clear the old permission and add AeroStrip again as described above:
 
 ```bash

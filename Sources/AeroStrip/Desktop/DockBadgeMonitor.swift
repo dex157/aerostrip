@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 
 /// Reads the Dock's badges every 1.5 s for as long as it exists. The labels are keyed by the path of the app.
+/// Without the Accessibility permission every read fails; it starts to work as soon as the permission is given.
 final class DockBadgeMonitor {
     private let timer: DispatchSourceTimer
 
@@ -17,6 +18,13 @@ final class DockBadgeMonitor {
     }
 
     deinit { timer.cancel() }
+
+    /// Asks for the Accessibility permission. macOS shows its dialog every time until the permission is given.
+    static func requestAccess() {
+        guard !AXIsProcessTrusted() else { return }
+        Log.warn("badges", "no Accessibility permission, so no Dock badges: see \"Permissions\" in the README")
+        AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
+    }
 
     private static func readDockLabels() -> [String: String]? {
         guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
