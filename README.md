@@ -68,19 +68,39 @@ soon as you save the file.
 
 ## Permissions
 
-AeroStrip works without any permission. Only window previews need one, **Screen Recording**. macOS asks for it when you
-set `snapshots.enabled = true`. Restart AeroStrip after you allow it. macOS shows its recording indicator while previews
-update. Previews stay in memory and never leave your Mac.
+AeroStrip works without any permission. Two features need one:
 
-### No window previews
+- **Screen Recording**, for window previews. macOS asks for it when you set `snapshots.enabled = true`. Restart
+  AeroStrip after you allow it. macOS shows its recording indicator while previews update. Previews stay in memory and
+  never leave your Mac.
+- **Accessibility**, for Dock badges on app icons. AeroStrip asks for it when you set `badges.enabled = true`, and again
+  at every launch until you give it in System Settings → Privacy & Security. The name of the section depends on the
+  version of macOS:
 
-A copy you build yourself has no permanent signature, so a permission given to one build does not apply to the next, even
-if AeroStrip is still in the list. After you install a new build, clear the old permission, start AeroStrip and allow it
-again:
+  | macOS | Section |
+  |---|---|
+  | 14 to 26 | Accessibility |
+  | 27.0 to 27.2 | Device Control and Data Access |
+  | 27.3 or later | System & App Protection Override |
+
+  Up to macOS 27.2, turn AeroStrip on in the list. If it is not there, click **+** and choose
+  `/Applications/AeroStrip.app`.
+
+  On macOS 27.3 or later, click **+**, choose AeroStrip and then **Override System Protections**. macOS warns that
+  AeroStrip will control your entire Mac. AeroStrip uses this access only to read the badges in the Dock, but macOS has no
+  narrower one that works: with **Choose Apps** you can choose the Dock, and macOS still refuses to show its badges.
+
+### No badges on the icons
+
+Check that `badges.enabled` is `true`. Without the permission there are no badges at all. A copy you build yourself has
+no permanent signature, so a permission given to one build does not apply to the next, even if AeroStrip is still in the
+list. After you install a new build, clear the old permission and add AeroStrip again as described above:
 
 ```bash
-tccutil reset ScreenCapture io.github.dex157.aerostrip
+tccutil reset Accessibility io.github.dex157.aerostrip
 ```
+
+Window previews can stop for the same reason. For them, reset `ScreenCapture` instead of `Accessibility`.
 
 ## Development
 

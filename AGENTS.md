@@ -65,9 +65,11 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 - Every capture lights the macOS recording indicator. Capture only when snapshots are enabled and the strip is
   visible, and never in a macOS full-screen Space.
 - "Full screen" means the native macOS one (`macos_native_fullscreen`). `aerospace fullscreen` is an ordinary layout.
-- The app must work without any permission. Screen Recording is requested only when snapshots are enabled, and a new ad-hoc
-  build loses it. See "Permissions" in `README.md`. Do not ask for Accessibility: since macOS 27.3 it means control of the
-  whole Mac, and a permission for the Dock alone has no effect. Badges come from `lsappinfo`.
+- The app must work without any permission. Screen Recording is requested only when snapshots are enabled;
+  Accessibility only when badges are, and only to read them from the Dock. A new ad-hoc build loses both: check the
+  permission before you look for a bug in the badges. See "Permissions" in `README.md`.
+- Badges need control of the whole Mac since macOS 27.3. Access to the Dock alone has no effect, and `lsappinfo`, which
+  needs no permission, does not know the badges of some apps, such as Messages.
 - Use public macOS APIs only.
 - The bundle identifier `io.github.dex157.aerostrip` must not change: granted permissions are tied to it.
 

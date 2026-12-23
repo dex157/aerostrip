@@ -33,6 +33,7 @@ final class AeroStripController {
         observe(Aero.windows(), entries: Desktop.windowList())
         loadBindings()
         subscription = AeroSubscription { [weak self] in self?.handle($0) }
+        if config.badgesEnabled { DockAccess.request() }
         if config.snapshotsEnabled { WindowCapture.requestAccess() }
         startSnapshotTimer()
         NotificationCenter.default.addObserver(
@@ -121,6 +122,7 @@ final class AeroStripController {
             capture.pause()
             capture = WindowCapture()
         }
+        if !old.badgesEnabled && config.badgesEnabled { DockAccess.request() }
         if !old.snapshotsEnabled && config.snapshotsEnabled { WindowCapture.requestAccess() }
         if old.snapshotInterval != config.snapshotInterval || old.snapshotsEnabled != config.snapshotsEnabled {
             startSnapshotTimer()
