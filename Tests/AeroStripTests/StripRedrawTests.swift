@@ -16,10 +16,14 @@ struct StripRedrawTests {
         var style = StripStyle(snapshotsEnabled: false, animations: true, reduceMotion: false, badges: [:])
         var scale: CGFloat = 2
 
+        var panel: StripPanelGeometry {
+            StripPanelGeometry(visibleAX: screen, coordinates: ScreenCoordinateSpace(primaryHeight: 900), edge: .right,
+                               metrics: StripMetrics())
+        }
+        var decorations: [StripCardDecorations] { keys.map { _ in StripCardDecorations(rows: [], letter: nil) } }
+
         func update(from presentation: StripPresentation, dropInKey: String? = nil,
                     origins: [String: StripMotionOrigin]? = nil) -> StripUpdate {
-            let panel = StripPanelGeometry(visibleAX: screen, coordinates: ScreenCoordinateSpace(primaryHeight: 900), edge: .right,
-                                           metrics: StripMetrics())
             let stages = keys.map { StripRenderStage(key: $0, windows: [StripRenderWindow(id: 1, pid: -1, frameAX: window)]) }
             return presentation.update(to: stages, in: panel, dropInKey: dropInKey, origins: origins, physics: .balanced)
         }
@@ -30,13 +34,13 @@ struct StripRedrawTests {
     private let end: TimeInterval
 
     init() throws {
-        let before = Request(keys: ["B"]).update(from: .empty)
-        let request = Request()
-        let update = request.update(from: before.presentation, dropInKey: "A", origins: [:])
-        let shift = try #require(StripShiftPlayback(plan: update.shiftPlan, now: 0, previous: nil, from: before.layout, to: update.layout))
-        #expect(shift.plan.drops)
-        drawn = DrawnStrip(presentation: update.presentation, style: request.style, scale: request.scale, isComplete: true, shift: shift)
-        end = shift.plan.duration
+        let before = Request(keys: ["B"]), request = Request()
+        let previous = StripMotion(before.update(from: .empty), decorations: before.decorations, in: before.panel, previous: StripMotion(), at: 0)
+        let update = request.update(from: previous.presentation, dropInKey: "A", origins: [:])
+        let motion = StripMotion(update, decorations: request.decorations, in: request.panel, previous: previous, at: 0)
+        #expect(motion.dropStart == 0)
+        drawn = DrawnStrip(motion: motion, style: request.style, scale: request.scale, isComplete: true)
+        end = try #require(motion.remainingShift(at: 0))
     }
 
     private func redraw(_ request: Request, of drawn: DrawnStrip? = nil, at now: TimeInterval) -> StripRedraw {

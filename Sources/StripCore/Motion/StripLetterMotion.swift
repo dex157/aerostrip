@@ -2,14 +2,14 @@ import CoreGraphics
 import Foundation
 
 /// Downward displacement in the title group's unscaled coordinates.
-package struct StripLetterMotion {
-    package struct State {
-        package var offset: CGFloat
-        package var velocity: CGFloat
+struct StripLetterMotion {
+    struct State: Equatable, Sendable {
+        var offset: CGFloat
+        var velocity: CGFloat
     }
 
-    package struct Limit {
-        package let required: CGFloat
+    struct Limit {
+        let required: CGFloat
         let maximum: CGFloat
         let edge: CGFloat
 
@@ -37,10 +37,10 @@ package struct StripLetterMotion {
         return 2 - min(1, max(0, compression / denseCompression))
     }
 
-    package private(set) var times: [TimeInterval]
-    package private(set) var states: [State] = []
+    private(set) var times: [TimeInterval]
+    private(set) var states: [State] = []
 
-    package func sample(at time: TimeInterval) -> State {
+    func sample(at time: TimeInterval) -> State {
         guard time > 0 else { return states[0] }
         guard let i = times.firstIndex(where: { $0 > time }) else { return states[states.count - 1] }
         let fraction = CGFloat((time - times[i - 1]) / (times[i] - times[i - 1]))
@@ -49,7 +49,7 @@ package struct StripLetterMotion {
                      velocity: a.velocity + (b.velocity - a.velocity) * fraction)
     }
 
-    package init(times: [TimeInterval], limits: [Limit], previous: State?) {
+    init(times: [TimeInterval], limits: [Limit], previous: State?) {
         precondition(times.first == 0 && times.count == limits.count)
         self.times = times
         // Reserve space for the approaching icon. Release it only as the last

@@ -60,11 +60,10 @@ final class StripView {
     private func draw(_ update: StripUpdate, in geometry: StripPanelGeometry, style: StripStyle, snapshots: WindowSnapshots,
                       at now: CFTimeInterval) {
         guard let root = panel.contentView?.layer else { return }
-        let displayed = drawn.displayedSlots(at: now)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var drawing = StripDrawing(update, in: geometry, style: style, scale: panel.backingScaleFactor, previous: drawn,
-                                   displayed: displayed, now: now, icons: icons, snapshots: snapshots)
+                                   now: now, icons: icons, snapshots: snapshots)
         drawing.drawCards()
         root.sublayers = band.layers + drawing.cardLayers
         let published = CACurrentMediaTime()

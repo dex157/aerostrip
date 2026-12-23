@@ -2,97 +2,44 @@ import AppKit
 import StripCore
 
 extension StripDrawing {
-    mutating func addIcons(_ card: Card, layers: inout SlotLayers) {
-        let area = decorationArea
-        guard !style.snapshotsEnabled else {
-            let icons = loadIcons(for: Array(card.slot.applicationPIDsInDesktopOrder.prefix(4)))
-            let badges = icons.map(badge)
-            // Continue the spacing the icons are displayed with, unless the card drops in anew.
-            let previous = canMove && (!card.drops || timeline.resumed) ? card.displayed?.layers.iconSpacing : nil
-            guard let row = StripIconRow.corner(badgeWidths: badges.map { $0?.size.width }, onLeft: layout.onLeft, poses: card.poses,
-                                                scale: decorationScale, area: area, timeline: timeline, previous: previous,
-                                                after: now - previousLetterStart) else { return }
-            layers.iconSpacing = row.spacing
-            place(icons, badges: badges, in: row, on: card, layers: layers)
-            return
-        }
-        let windows = card.slot.windowsInDesktopOrder
-        var badged: Set<URL> = []
-        for group in windowIconGroups(windows.map(\.frameAX)).map({ $0.map { windows[$0] } }) {
-            let icons = loadIcons(for: group.map(\.pid))
-            // An app's badge appears once per card.
-            let badges = icons.map { icon in
-                icon.applicationURL.map { badged.insert($0).inserted } == true ? badge(for: icon) : nil
-            }
-            let proportion = icons.contains { $0.artwork == nil } ? 1 : StripIconRow.markProportion
-            let row = StripIconRow.centered(on: group, of: card.geometry, badgeWidths: badges.map { $0?.size.width }, poses: card.poses,
-                                            scale: decorationScale, proportion: proportion, area: area)
-            fillWindows(group, with: icons, in: row, on: card)
-            place(icons, badges: badges, in: row, on: card, layers: layers)
-        }
-    }
-
-    private mutating func loadIcons(for pids: [ProcessID]) -> [AppIcon] {
-        let loaded = pids.compactMap { icons.icon(for: $0, scale: rasterScale, framed: !style.snapshotsEnabled) }
-        if loaded.count != pids.count || loaded.contains(where: { $0.scale != rasterScale }) { drawn.isComplete = false }
-        return loaded
-    }
-
-    private func badge(for icon: AppIcon) -> BadgeImage? {
-        icon.applicationURL.flatMap { style.badges[$0.standardizedFileURL.path] }.flatMap { .dockBadge($0, scale: rasterScale) }
-    }
-
-    // MARK: Layers
-
-    private mutating func place(_ icons: [AppIcon], badges: [BadgeImage?], in row: StripIconRow, on card: Card, layers: SlotLayers) {
-        for (index, icon) in icons.enumerated() {
-            // The cache can return a framed icon when a plain one cannot be drawn.
-            let artwork = style.snapshotsEnabled ? nil : icon.artwork
-            let side = artwork == nil ? row.iconSide : row.iconSide * StripIconRow.markProportion
-            let layer = CALayer()
-            layer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-            layer.contents = artwork?.mark ?? icon.bitmap
-            layer.contentsGravity = .resizeAspect
-            layer.contentsScale = scale
-            layer.zPosition = CGFloat(icons.count - index)
-            layer.shadowOpacity = artwork?.isNearWhite == true ? 0 : CardStyle.shadowOpacity
-            layer.shadowRadius = 3 * row.scale
-            layer.shadowOffset = CGSize(width: 0, height: -row.scale)
-            layers.icons.addSublayer(layer)
-            let ink = artwork == nil ? icon.visibleUnitRect.applying(CGAffineTransform(scaleX: side, y: side)) : layer.bounds
-            place(layer, ink: ink, along: row.iconPath(index), times: row.times, on: card)
-
-            guard let badge = badges[index] else { continue }
-            let badgeSize = CGSize(width: badge.size.width * row.badgeScale, height: badge.size.height * row.badgeScale)
-            let badgeLayer = CALayer()
-            badgeLayer.bounds = CGRect(origin: .zero, size: badgeSize)
-            badgeLayer.contents = badge.image
-            badgeLayer.contentsScale = scale
-            badgeLayer.zPosition = CGFloat(card.slot.windows.count + 1)
-            badgeLayer.shadowOpacity = CardStyle.shadowOpacity
-            badgeLayer.shadowRadius = 1.5 * row.badgeScale
-            badgeLayer.shadowOffset = .zero
-            layers.icons.addSublayer(badgeLayer)
-            place(badgeLayer, ink: badge.ink(in: badgeSize), along: row.badgePath(index, size: badgeSize), times: row.times, on: card)
-            if let shrink = row.badgeShrink {
-                animate(badgeLayer, "transform.scale", shrink.map { NSNumber(value: $0) }, delays: row.times)
+    mutating func addIcons(_ card: Card, layers: SlotLayers) {
+        for (images, row) in zip(card.images.rows, card.motion.rows) {
+            guard let row else { continue }
+            if case .centered(let windows) = images.place { fillWindows(windows, with: images.icons, in: row, on: card) }
+            for (index, (image, icon)) in zip(images.icons, row.icons).enumerated() {
+                let layer = CALayer()
+                layer.bounds = CGRect(x: 0, y: 0, width: icon.side, height: icon.side)
+                layer.contents = image.artwork?.mark ?? image.icon.bitmap
+                layer.contentsGravity = .resizeAspect
+                layer.contentsScale = scale
+                layer.zPosition = CGFloat(images.icons.count - index)
+                layer.shadowOpacity = image.artwork?.isNearWhite == true ? 0 : CardStyle.shadowOpacity
+                layer.shadowRadius = 3 * row.scale
+                layer.shadowOffset = CGSize(width: 0, height: -row.scale)
+                layers.icons.addSublayer(layer)
+                play(icon.center, on: layer)
+                if let badge = image.badge, let motion = icon.badge { addBadge(badge, motion, scale: row.badgeScale, card, layers: layers) }
             }
         }
     }
 
-    private mutating func place(_ layer: CALayer, ink: CGRect, along path: StripIconRow.Path, times: [TimeInterval]?, on card: Card) {
-        layer.position = path.resting
-        animate(layer, "position", path.spaced.map(NSValue.init(point:)), delays: times)
-        // Reserve the destination immediately so the letter moves ahead of the widening row.
-        guard !ink.isEmpty else { return }
-        for (i, (pose, point)) in zip(card.poses.all, path.all).enumerated() {
-            let frame = ink.offsetBy(dx: point.x - layer.bounds.midX, dy: point.y - layer.bounds.midY)
-            iconFrames[i].append((card.index, pose.panelFrame(of: frame)))
-        }
+    private mutating func addBadge(_ badge: BadgeImage, _ motion: StripIconRow.Badge, scale badgeScale: CGFloat, _ card: Card,
+                                   layers: SlotLayers) {
+        let layer = CALayer()
+        layer.bounds = CGRect(x: 0, y: 0, width: badge.size.width * badgeScale, height: badge.size.height * badgeScale)
+        layer.contents = badge.image
+        layer.contentsScale = scale
+        layer.zPosition = CGFloat(card.slot.windows.count + 1)
+        layer.shadowOpacity = CardStyle.shadowOpacity
+        layer.shadowRadius = 1.5 * badgeScale
+        layer.shadowOffset = .zero
+        layers.icons.addSublayer(layer)
+        play(motion.center, on: layer)
+        play(motion.shrink, on: layer, "transform.scale") { NSNumber(value: $0) }
     }
 
     /// One continuous backdrop for the whole accordion, including its exposed edges.
-    private func fillWindows(_ windows: [StripWindowLayout], with icons: [AppIcon], in row: StripIconRow, on card: Card) {
+    private func fillWindows(_ windows: [StripWindowLayout], with icons: [CardImages.Icon], in row: StripIconRow, on card: Card) {
         let colors = icons.map { $0.artwork?.background ?? ThumbnailLayer.placeholder }
         guard let color = colors.first, let first = windows.first else { return }
         for window in windows { card.fills[window.id]?.backgroundColor = color }

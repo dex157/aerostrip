@@ -4,7 +4,7 @@ import AppKit
 struct BadgeImage {
     let image: CGImage
     let size: CGSize
-    private let visibleUnitRect: CGRect
+    let visibleUnitRect: CGRect
 
     /// The painted part when the badge is drawn at `size`.
     func ink(in size: CGSize) -> CGRect { visibleUnitRect.applying(CGAffineTransform(scaleX: size.width, y: size.height)) }

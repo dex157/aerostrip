@@ -29,9 +29,19 @@ package struct StripPanelGeometry: Equatable, Sendable {
         self.metrics = metrics
     }
 
-    /// The horizontal part of the panel that is on the screen, without `clearance` at either end.
-    package func visibleArea(clearance: CGFloat) -> ClosedRange<CGFloat> {
-        let hidden = max(0, overhang) + clearance, end = metrics.panelWidth - clearance
-        return onLeft ? hidden...end : clearance...metrics.panelWidth - hidden
+    /// Size of the icons, badges and letters relative to the default. A card's rank scales them further. The letter
+    /// stays below 40% of the card height on compact strips.
+    package var iconScale: CGFloat { min(imageScale, metrics.sizeScale * 2.5) }
+
+    /// The scale to draw the images of the icons, badges and letters at.
+    package var imageScale: CGFloat { max(1.12, metrics.sizeScale) }
+
+    /// The width the longest letter can take at the default size.
+    package var maximumLetterWidth: CGFloat { (decorationArea.upperBound - decorationArea.lowerBound) / iconScale }
+
+    /// The horizontal part of the panel for icons and letters. It is on the screen, with a gap at either end.
+    package var decorationArea: ClosedRange<CGFloat> {
+        let gap: CGFloat = 4, hidden = max(0, overhang) + gap, end = metrics.panelWidth - gap
+        return onLeft ? hidden...end : gap...metrics.panelWidth - hidden
     }
 }

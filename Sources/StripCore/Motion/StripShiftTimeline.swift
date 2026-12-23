@@ -1,29 +1,28 @@
 import Foundation
 
 /// The part of a strip shift still to play, sampled once for the card, its shear and its decorations.
-package struct StripShiftTimeline {
-    package let plan: StripShiftPlan?
-    package let resumed: Bool
+struct StripShiftTimeline {
+    let plan: StripShiftPlan?
+    let resumed: Bool
     /// Time already played of a resumed plan. The first key is the displayed pose, even between two ticks.
-    package let elapsed: TimeInterval
-    package let duration: TimeInterval
+    let elapsed: TimeInterval
     /// Evenly spaced sampling times on the plan's clock. Empty at rest.
-    package let times: [TimeInterval]
+    let times: [TimeInterval]
 
-    package init(_ playback: StripShiftPlayback?, now: TimeInterval) {
+    init(_ playback: StripShiftPlayback?, now: TimeInterval) {
         plan = playback?.plan
         resumed = playback?.resumed == true
         guard let playback else {
-            (elapsed, duration, times) = (0, 0, [])
+            (elapsed, times) = (0, [])
             return
         }
         let elapsed = now - playback.start
         let duration = max(0, playback.plan.duration - elapsed)
         let steps = duration > 0 ? max(16, Int((duration * MotionSampling.rate).rounded(.up))) : 0
         let times = steps > 0 ? (0...steps).map { elapsed + duration * Double($0) / Double(steps) } : []
-        (self.elapsed, self.duration, self.times) = (elapsed, duration, times)
+        (self.elapsed, self.times) = (elapsed, times)
     }
 
-    /// Time from now to each sample, with a single sample at rest.
-    package var delays: [TimeInterval] { times.isEmpty ? [0] : times.map { $0 - elapsed } }
+    /// Time from now to each sample.
+    var delays: [TimeInterval] { times.map { $0 - elapsed } }
 }
