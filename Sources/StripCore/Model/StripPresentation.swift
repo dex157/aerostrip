@@ -4,13 +4,21 @@ import CoreGraphics
 /// projection acts on the previous slot's corners before translation.
 package struct StripMotionOrigin: Equatable, Sendable {
     package let centerY: CGFloat
-    package let projection: StripProjection
-    package let velocity: CGFloat
+    let projection: StripProjection
+    let velocity: CGFloat
+    let decorationScale: CGFloat?
+    let letter: StripLetterMotion.State?
 
-    package init(centerY: CGFloat, projection: StripProjection = .identity, velocity: CGFloat = 0) {
+    package init(centerY: CGFloat, velocity: CGFloat = 0) {
+        self.init(centerY: centerY, projection: .identity, velocity: velocity, decorationScale: nil, letter: nil)
+    }
+
+    init(centerY: CGFloat, projection: StripProjection, velocity: CGFloat, decorationScale: CGFloat?, letter: StripLetterMotion.State?) {
         self.centerY = centerY
         self.projection = projection
         self.velocity = velocity
+        self.decorationScale = decorationScale
+        self.letter = letter
     }
 
     /// Mirrors the movement only: the mirrored plan keeps the cards upright.
@@ -32,11 +40,9 @@ package struct StripPresentation: Equatable, Sendable {
 /// The next presentation and the motion that leads to it. Without a plan the cards are drawn in place.
 package struct StripUpdate: Sendable {
     package let presentation: StripPresentation
-    package var shiftPlan: StripShiftPlan?
-    /// The poses the shift starts from.
-    package var origins: [String: StripMotionOrigin] = [:]
-    /// The card that drops in from above.
-    package var dropInKey: String?
+    /// The poses the cards are displayed at. Nil when the cards do not move.
+    let origins: [String: StripMotionOrigin]?
+    package fileprivate(set) var shiftPlan: StripShiftPlan?
 
     package var layout: StripLayout { presentation.layout }
 }
@@ -53,14 +59,12 @@ extension StripPresentation {
         let newLayout = StripLayout(stages: shown, panel: panel, metrics: panel.metrics, sizing: sizing)
         let newPlanLayout = mirrored
             ? StripLayout(stages: shown, panel: panel, metrics: panel.metrics.with(alignment: .bottom), sizing: sizing) : newLayout
-        var update = StripUpdate(presentation: StripPresentation(layout: newLayout, planLayout: newPlanLayout))
+        var update = StripUpdate(presentation: StripPresentation(layout: newLayout, planLayout: newPlanLayout), origins: origins)
         guard let origins, layout.sharesPanel(with: newLayout), layout.slots.map(\.key) != newLayout.slots.map(\.key) else { return update }
 
         let planOrigins = mirrored ? origins.mapValues { $0.mirrored(in: panel.frameAppKit.height) } : origins
-        update.origins = origins
-        update.dropInKey = newPlanLayout.slots.first?.key == dropInKey ? dropInKey : nil
-        let plan = StripShiftPlan(from: planLayout, to: newPlanLayout, origins: planOrigins, dropsFirst: update.dropInKey != nil,
-                                  physics: physics)
+        let dropsFirst = dropInKey != nil && newPlanLayout.slots.first?.key == dropInKey
+        let plan = StripShiftPlan(from: planLayout, to: newPlanLayout, origins: planOrigins, dropsFirst: dropsFirst, physics: physics)
         update.shiftPlan = mirrored ? plan.mirrored() : plan
         return update
     }

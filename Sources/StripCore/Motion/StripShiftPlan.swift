@@ -9,7 +9,7 @@ package struct StripShiftPlan: Equatable, Sendable {
     package let duration: TimeInterval
     /// Whether the first card is new and falls from above.
     package let drops: Bool
-    package let physics: MotionPhysics
+    let physics: MotionPhysics
     /// -1 plays the plan upside down, for a strip pinned to the top.
     private var direction: CGFloat = 1
     private let springs: StripSprings
@@ -49,7 +49,7 @@ package struct StripShiftPlan: Equatable, Sendable {
     /// Projection and rank scale have their own spring when the shape changes.
     /// A neighbor can push a nearly stationary card much farther than its initial
     /// displacement, so dividing by that displacement would magnify the shear.
-    package func remaining(at elapsed: TimeInterval, index: Int) -> CGFloat {
+    func remaining(at elapsed: TimeInterval, index: Int) -> CGFloat {
         if let shape, !(drops && index == 0) {
             // Use the same linear interpolation as the constrained centers.
             guard elapsed > 0 else { return 1 }

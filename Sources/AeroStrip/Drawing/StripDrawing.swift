@@ -4,7 +4,6 @@ import StripCore
 /// Constants shared by the parts of a card.
 enum CardStyle {
     static let shadowOpacity: Float = 0.36
-    static let decorationEdgeInset: CGFloat = 4
     static let dropFadeDuration: TimeInterval = 0.20
     static let decorationFadeDuration: TimeInterval = 0.175
 }
@@ -12,75 +11,45 @@ enum CardStyle {
 /// One drawing pass. It builds the cards' layers from an update and from what is displayed, and collects the
 /// animations, so that all of them can start at the same moment.
 struct StripDrawing {
-    /// A frame of an icon or a badge in panel coordinates, with the card it belongs to.
-    typealias SlotIcon = (slot: Int, frame: CGRect)
-
-    /// A card's content and the poses it goes through.
+    /// A card's content and its motion.
     struct Card {
-        let index: Int
         let slot: StripSlotLayout
-        let displayed: DisplayedSlot?
-        let poses: StripCardPoses
+        let images: CardImages
+        let motion: StripCardMotion
         let item: CALayer
         let fills: [WindowID: CALayer]
-        let drops: Bool
 
         var geometry: StripSlotGeometry { slot.geometry }
     }
 
     let style: StripStyle
-    let displayed: [String: DisplayedSlot]
-    let previousLetterStart: CFTimeInterval
-    let now: CFTimeInterval
-    let icons: AppIconCache
-    let timeline: StripShiftTimeline
-    let canMove: Bool
     let panel: StripPanelGeometry
     let scale: CGFloat
-    let rasterScale: CGFloat
-    let decorationScale: CGFloat
 
-    private let update: StripUpdate
+    private let now: CFTimeInterval
+    private let previous: [String: SlotLayers]
+    private let images: [CardImages]
     private let snapshots: WindowSnapshots
-    private let previousShift: StripShiftPlayback?
-    private let dropInKey: String?
 
-    var drawn: DrawnStrip
-    /// Icon frames at each sample, and at rest in the last element. Decorations are compared in panel coordinates:
-    /// a neighboring wrapper can have a different vertical offset at the same instant in the strip shift.
-    var iconFrames: [[SlotIcon]]
-    var labels: [Label] = []
+    private(set) var drawn: DrawnStrip
     private var dropLayers: [CALayer] = []
     private var pending: [(layer: CALayer, animation: CAKeyframeAnimation)] = []
 
-    var layout: StripLayout { update.layout }
-    /// The part of the panel for icons and letters.
-    var decorationArea: ClosedRange<CGFloat> { panel.visibleArea(clearance: CardStyle.decorationEdgeInset) }
+    private var layout: StripLayout { drawn.layout }
     private var size: CGSize { panel.frameAppKit.size }
 
     init(_ update: StripUpdate, in panel: StripPanelGeometry, style: StripStyle, scale: CGFloat, previous: DrawnStrip,
-         displayed: [String: DisplayedSlot], now: CFTimeInterval, icons: AppIconCache, snapshots: WindowSnapshots) {
-        let layout = update.layout
-        canMove = style.movesCards && previous.layout.sharesPanel(with: layout)
-        let shift = canMove
-            ? StripShiftPlayback(plan: update.shiftPlan, now: now, previous: previous.shift, from: previous.layout, to: layout) : nil
-        timeline = StripShiftTimeline(shift, now: now)
-        drawn = DrawnStrip(presentation: update.presentation, style: style, scale: scale, isComplete: true, shift: shift)
-        iconFrames = Array(repeating: [], count: timeline.times.count + 1)
-        dropInKey = canMove ? update.dropInKey : nil
-        previousShift = previous.shift
-        previousLetterStart = previous.letterStart
-        let baseScale = max(1.12, layout.sizeScale)
-        rasterScale = scale * baseScale
-        // Keep the 20 pt workspace label below 40% of the card height on compact strips.
-        decorationScale = min(baseScale, layout.sizeScale * 2.5)
-        self.update = update
+         now: CFTimeInterval, icons: AppIconCache, snapshots: WindowSnapshots) {
+        images = update.layout.slots.map {
+            CardImages($0, style: style, scale: scale * panel.imageScale, maximumLetterWidth: panel.maximumLetterWidth, cache: icons)
+        }
+        let motion = StripMotion(update, decorations: images.map(\.decorations), in: panel, previous: previous.motion, at: now)
+        drawn = DrawnStrip(motion: motion, style: style, scale: scale, isComplete: images.allSatisfy(\.isComplete))
+        self.previous = previous.slots
         self.panel = panel
         self.style = style
         self.scale = scale
-        self.displayed = displayed
         self.now = now
-        self.icons = icons
         self.snapshots = snapshots
     }
 
@@ -91,23 +60,22 @@ struct StripDrawing {
     }
 
     mutating func drawCards() {
-        for (index, slot) in layout.slots.enumerated() {
-            var layers = SlotLayers(reusing: displayed[slot.key]?.layers, size: size)
-            let card = drawCard(slot, at: index, layers: &layers)
+        for (slot, (images, motion)) in zip(layout.slots, zip(images, drawn.motion.cards)) {
+            var layers = SlotLayers(reusing: previous[slot.key], size: size)
+            let card = drawCard(slot, images: images, motion: motion, layers: &layers)
             addDecorationGroups(card, layers: layers)
-            addIcons(card, layers: &layers)
-            addLabel(card, layers: layers)
-            if card.drops { dropLayers = [card.item] + layers.decorations }
+            addIcons(card, layers: layers)
+            addLetter(card, layers: &layers)
+            if motion.drops { dropLayers = [card.item] + layers.decorations }
             drawn.slots[slot.key] = layers
         }
-        placeLetters()
     }
 
     // MARK: Cards
 
-    private mutating func drawCard(_ slot: StripSlotLayout, at index: Int, layers: inout SlotLayers) -> Card {
+    private mutating func drawCard(_ slot: StripSlotLayout, images: CardImages, motion: StripCardMotion,
+                                   layers: inout SlotLayers) -> Card {
         let geometry = slot.geometry
-        let displayed = displayed[slot.key]
         let item = CALayer()
         item.anchorPoint = .zero
         item.bounds = CGRect(origin: .zero, size: geometry.itemSize)
@@ -131,42 +99,24 @@ struct StripDrawing {
                                              cornerRadius: style.snapshotsEnabled ? ThumbnailLayer.cornerRadius : outlineCornerRadius))
         }
 
-        let plan = timeline.plan
-        let drops = index == 0 && plan?.drops == true
-        layers.shift = plan.flatMap { shift(of: slot, at: index, from: displayed, drops: drops, plan: $0) }
-        let poses = StripCardPoses(slot, at: index, timeline: timeline, shift: layers.shift,
-                                   startScale: timeline.resumed ? displayed?.layers.initialScale : displayed?.decorationScale)
-        layers.initialScale = poses.startScale
-        if poses.moving.isEmpty {
-            layers.preview.addSublayer(item)
-        } else {
-            let restingY = layers.preview.position.y
-            animate(layers.preview, "position.y", poses.moving.map { NSNumber(value: restingY + $0.offsetY) })
+        let restingY = layers.preview.position.y
+        play(motion.offsetY, on: layers.preview, "position.y") { NSNumber(value: restingY + $0) }
+        if motion.projection.moves {
             let projection = CATransformLayer()
             projection.anchorPoint = .zero
             projection.bounds = layers.preview.bounds
             projection.addSublayer(item)
             layers.preview.addSublayer(projection)
             layers.projection = projection
-            animate(projection, "transform", poses.moving.map { NSValue(caTransform3D: $0.projection.caTransform3D) })
+            play(motion.projection, on: projection, "transform") { NSValue(caTransform3D: $0.caTransform3D) }
+        } else {
+            layers.preview.addSublayer(item)
         }
-        return Card(index: index, slot: slot, displayed: displayed, poses: poses, item: item, fills: fills, drops: drops)
-    }
-
-    private func shift(of slot: StripSlotLayout, at index: Int, from displayed: DisplayedSlot?, drops: Bool,
-                       plan: StripShiftPlan) -> StripSlotShift? {
-        guard timeline.resumed else {
-            return StripSlotShift(slot: slot.geometry, fromCenterY: slot.centerY + plan.offset(at: 0, index: index),
-                                  previousSlot: drops ? nil : displayed?.geometry,
-                                  previousProjection: update.origins[slot.key]?.projection ?? .identity)
-        }
-        guard let displayed, displayed.geometry != slot.geometry else { return displayed?.layers.shift }
-        return StripSlotShift(retargeting: displayed.geometry, displayedProjection: displayed.projection, to: slot.geometry,
-                              at: timeline.elapsed, plan: plan)
+        return Card(slot: slot, images: images, motion: motion, item: item, fills: fills)
     }
 
     private mutating func addDecorationGroups(_ card: Card, layers: SlotLayers) {
-        let poses = card.poses, resting = poses.resting.decorationScale
+        let decorationScale = card.motion.decorationScale
         layers.preview.addSublayer(layers.title)
         layers.foreground.addSublayer(layers.icons)
         // Lay out in the decoration group's own coordinates. Its uniform scale changes the
@@ -174,27 +124,27 @@ struct StripDrawing {
         for group in layers.decorations {
             group.anchorPoint = .zero
             group.bounds = layers.preview.bounds
-            group.setAffineTransform(CGAffineTransform(scaleX: resting, y: resting))
+            group.setAffineTransform(CGAffineTransform(scaleX: decorationScale.resting, y: decorationScale.resting))
             group.allowsGroupOpacity = true
-            if poses.startScale != resting {
-                animate(group, "transform.scale", poses.moving.map { NSNumber(value: $0.decorationScale) })
-            }
+            play(decorationScale, on: group, "transform.scale") { NSNumber(value: $0) }
         }
     }
 
     // MARK: Animations
 
-    /// Queues an animation over the rest of the shift, or over `delays` when they are given.
-    mutating func animate(_ layer: CALayer, _ keyPath: String, _ values: [NSValue], delays: [TimeInterval]? = nil) {
-        guard !values.isEmpty else { return }
+    /// Puts the layer at the end of the track and queues the way there.
+    mutating func play(_ track: StripTrack<CGPoint>, on layer: CALayer) {
+        layer.position = track.resting
+        play(track, on: layer, "position") { NSValue(point: $0) }
+    }
+
+    /// Queues the movement of a layer that is already in its resting state.
+    mutating func play<Value: Equatable>(_ track: StripTrack<Value>, on layer: CALayer, _ keyPath: String, _ value: (Value) -> NSValue) {
+        guard track.moves, let duration = track.times.last, duration > 0 else { return }
         let animation = CAKeyframeAnimation(keyPath: keyPath)
-        animation.values = values
-        if let delays, let duration = delays.last, duration > 0 {
-            animation.keyTimes = delays.map { NSNumber(value: $0 / duration) }
-            animation.duration = duration
-        } else {
-            animation.duration = timeline.duration
-        }
+        animation.values = track.moving.map(value)
+        animation.keyTimes = track.times.map { NSNumber(value: $0 / duration) }
+        animation.duration = duration
         animation.calculationMode = .linear
         animation.timingFunction = CAMediaTimingFunction(name: .linear)
         pending.append((layer, animation))
@@ -202,16 +152,12 @@ struct StripDrawing {
 
     /// Starts everything at once and returns when the last movement ends.
     mutating func startAnimations(at published: CFTimeInterval) -> CFTimeInterval? {
-        let drops = timeline.plan?.drops == true
-        let inheritedDrop = drops && (dropInKey == nil || update.origins.values.contains { $0.velocity != 0 })
-        let start = drawn.shift?.publish(at: published, sampledAt: now, previous: previousShift, inheritedDrop: inheritedDrop) ?? now
-        drawn.letterStart = start
-        let shiftStart = drawn.shift?.start ?? now
-        if drops, published < shiftStart + CardStyle.dropFadeDuration {
-            fadeIn(dropLayers, from: shiftStart, duration: CardStyle.dropFadeDuration,
-                   timing: CAMediaTimingFunction(name: .easeInEaseOut))
+        drawn.motion.publish(at: published)
+        let start = drawn.motion.start, dropStart = drawn.motion.dropStart
+        if let dropStart, published < dropStart + CardStyle.dropFadeDuration {
+            fadeIn(dropLayers, from: dropStart, duration: CardStyle.dropFadeDuration, timing: CAMediaTimingFunction(name: .easeInEaseOut))
         }
-        fadeInDecorations(ofNewCardsFrom: dropInKey != nil && drops ? shiftStart : now)
+        fadeInDecorations(ofNewCardsFrom: dropStart ?? now)
         for (layer, animation) in pending {
             animation.beginTime = layer.convertTime(start, from: nil)
             layer.add(animation, forKey: animation.keyPath)
@@ -225,11 +171,11 @@ struct StripDrawing {
     /// The decorations of a dropping card fade in with the card itself.
     private mutating func fadeInDecorations(ofNewCardsFrom start: CFTimeInterval) {
         guard style.animations else { return }
-        for (index, slot) in layout.slots.enumerated() where index > 0 || timeline.plan?.drops != true {
+        for (slot, card) in zip(layout.slots, drawn.motion.cards) where !card.drops {
             let fadeStart: CFTimeInterval
-            if let displayed = displayed[slot.key] {
+            if let previous = previous[slot.key] {
                 // The layers are new after every pass. Continue fading from the original start time.
-                guard let running = displayed.layers.fadeStart, now < running + CardStyle.decorationFadeDuration else { continue }
+                guard let running = previous.fadeStart, now < running + CardStyle.decorationFadeDuration else { continue }
                 fadeStart = running
             } else {
                 fadeStart = start

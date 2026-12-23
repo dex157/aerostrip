@@ -6,7 +6,7 @@ import Testing
 /// The strip's decorations at rest: an icon in the corner of each card, and its letter.
 struct StripDecorationTests {
     private static let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-    private static let ink = CGRect(x: -8, y: -8, width: 16, height: 16)
+    private static let letterSize = CGSize(width: 16, height: 16)
 
     private struct Card {
         let slot: StripSlotLayout
@@ -25,17 +25,21 @@ struct StripDecorationTests {
         let panel = StripPanelGeometry(visibleAX: Self.screen, coordinates: ScreenCoordinateSpace(primaryHeight: Self.screen.height),
                                        edge: edge, metrics: StripMetrics(cardHeight: size, alignment: alignment))
         let stages = (1...5).map { StripRenderStage(key: String($0), windows: [StripRenderWindow(id: 1, pid: 1, frameAX: Self.screen)]) }
-        let layout = StripPresentation.empty.update(to: stages, in: panel, dropInKey: nil, origins: nil, physics: .balanced).layout
-        let timeline = StripShiftTimeline(nil, now: 0)
-        let cards = try layout.slots.enumerated().map { index, slot in
-            let pose = StripCardPoses(slot, at: index, timeline: timeline, shift: nil, startScale: nil)
-            let row = try #require(StripIconRow.corner(badgeWidths: [nil], onLeft: panel.onLeft, poses: pose, scale: 1,
-                                                       area: panel.visibleArea(clearance: 4), timeline: timeline, previous: nil, after: 0))
-            let center = row.iconPath(0).resting, half = row.iconSide / 2
-            let icon = pose.resting.panelFrame(of: CGRect(x: center.x - half, y: center.y - half, width: 2 * half, height: 2 * half))
-            let letter = StripLetterPose(on: pose.resting, ink: Self.ink, iconScale: 1,
-                                         area: panel.visibleArea(clearance: 4), own: [icon]).position
-            return Card(slot: slot, icon: icon, letter: pose.resting.panelFrame(of: Self.ink.offsetBy(dx: letter.x, dy: letter.y)))
+        let update = StripPresentation.empty.update(to: stages, in: panel, dropInKey: nil, origins: nil, physics: .balanced)
+        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let decorations = StripCardDecorations(rows: [(.corner, [StripIcon(.icon(ink: whole), badge: nil)])],
+                                               letter: StripImageSize(size: Self.letterSize, ink: whole))
+        let motion = StripMotion(update, decorations: update.layout.slots.map { _ in decorations }, in: panel, previous: StripMotion(), at: 0)
+        let cards = try zip(update.layout.slots, motion.cards).map { slot, card in
+            let row = try #require(card.rows[0]), letter = try #require(card.letter), scale = card.decorationScale.resting
+            func frame(_ center: CGPoint, _ size: CGSize) -> CGRect {
+                CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
+                    .applying(CGAffineTransform(scaleX: scale, y: scale))
+            }
+            let corner = letter.corner.resting, side = row.icons[0].side
+            return Card(slot: slot, icon: frame(row.icons[0].center.resting, CGSize(width: side, height: side)),
+                        letter: frame(CGPoint(x: corner.x, y: corner.y + letter.slide.resting),
+                                      CGSize(width: Self.letterSize.width * row.scale, height: Self.letterSize.height * row.scale)))
         }
         return (cards, panel)
     }
@@ -56,7 +60,7 @@ struct StripDecorationTests {
     func iconsStayOnTheScreenAndOnTheirOwnCard(edge: StripEdge) throws {
         let (cards, panel) = try cards(edge, size: 150)
         #expect(cards.count == 5)
-        let area = panel.visibleArea(clearance: 4)
+        let area = panel.decorationArea
         for card in cards {
             // The picture of an icon is a rounded square inside a transparent margin.
             let picture = card.icon.insetBy(dx: card.icon.width * 0.1, dy: card.icon.width * 0.1)

@@ -30,7 +30,7 @@ final class StripView {
 
     /// Time left until the cards come to rest, or nil when they are.
     var remainingShift: TimeInterval? {
-        drawn.shift.map { $0.start + $0.plan.duration - CACurrentMediaTime() }.flatMap { $0 > 0 ? $0 : nil }
+        drawn.motion.remainingShift(at: CACurrentMediaTime())
     }
 
     /// Whether the strip already has these cards, with the same kind of content.
@@ -53,14 +53,12 @@ final class StripView {
             if style.snapshotsEnabled { refreshThumbnails(from: snapshots) }
             return
         }
-        // Read the displayed poses before anything moves.
-        let displayed = drawn.displayedSlots(at: now)
         panel.setFrame(geometry.frameAppKit, display: false)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var drawing = StripDrawing(update, in: geometry, style: style, scale: panel.backingScaleFactor, previous: drawn,
-                                   displayed: displayed, now: now, icons: icons, snapshots: snapshots)
+                                   now: now, icons: icons, snapshots: snapshots)
         drawing.drawCards()
         root.sublayers = band.layers + drawing.cardLayers
         let published = CACurrentMediaTime()

@@ -23,7 +23,9 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `Model`: what the strip shows. `StripPresentation.update(to:)` turns workspaces into the next layout and its motion.
   - `Geometry`: card sizes, perspective and the panel's place on the screen.
   - `Decorations`: where the icons, badges and stage letters go on a card, at rest and while it moves.
-  - `Motion`: springs, the shift and drop of cards, letters and icon spacing.
+  - `Motion`: `StripMotion` turns an update, the previous motion, what is displayed and the sizes of the images into a
+    `StripTrack` for each property that moves. The order of the steps and everything needed to continue an interrupted
+    motion stay inside it. The springs and the other parts are internal.
   - `Snapshots`: window images.
 - `Sources/AeroStrip`: the app. Swift 5 language mode.
   - `App`: `StripState` holds what is known about the workspaces and changes only through pure transitions; events
@@ -34,7 +36,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `Config`: the settings, the TOML parser, the file and its watcher.
   - `Desktop`: screens, the window list, full-screen detection and Dock badges.
   - `Capture`: ScreenCaptureKit snapshots and their cache.
-  - `Drawing`: `StripView` owns the panel. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one.
+  - `Drawing`: `StripView` owns the panel. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one: it
+    loads the images, builds the layers and plays the tracks of `StripMotion`.
 - `Tests`: Swift Testing (`@Test`, `#expect`), one target per module.
 - `packaging`, `scripts`, `.github/workflows`: app bundle, cask template, CI and releases. See `docs/releasing.md`.
 
@@ -42,6 +45,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 
 - No global variables and no shared mutable state. Logic is a function from values to values; a decision about workspaces
   belongs in `StripState`, a decision about geometry or motion in StripCore.
+- What is displayed in the middle of a motion is read from the presentation layers and passed to `StripMotion` as values.
+  Do not derive it from the clock.
 - A class is for something with a lifetime: a panel, a timer, a process, a cache. It ends with its object, so prefer
   dropping the object to a `stop()` that resets fields.
 - Pass the time, the screen and the settings in as parameters. Only the controller and the classes above read them.

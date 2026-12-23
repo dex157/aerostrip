@@ -79,7 +79,7 @@ package struct StripLayout: Equatable, Sendable {
     package let onLeft: Bool
     package let slots: [StripSlotLayout]
     /// Card size relative to the default.
-    package let sizeScale: CGFloat
+    let sizeScale: CGFloat
 
     /// A click this close to a card still counts as a click on it.
     private static let clickSlop: CGFloat = 6
@@ -112,7 +112,7 @@ package struct StripLayout: Equatable, Sendable {
 
     /// The same for cards displayed away from their places: `restingPoint` returns the point of the card at rest that
     /// is displayed under the pointer. The last card is in front.
-    package func slot(under restingPoint: (StripSlotLayout) -> CGPoint?) -> StripSlotLayout? {
+    func slot(under restingPoint: (StripSlotLayout) -> CGPoint?) -> StripSlotLayout? {
         let candidates = slots.compactMap { slot in restingPoint(slot).map { (slot: slot, point: $0) } }
         return (candidates.last { $0.slot.contains($0.point, slop: 0) }
             ?? candidates.first { $0.slot.contains($0.point, slop: Self.clickSlop) })?.slot

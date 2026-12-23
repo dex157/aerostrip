@@ -3,14 +3,14 @@ import Foundation
 
 /// A change in unread width moves the icons and their counters together.
 /// The row keeps following the projected card while this local offset decays.
-package struct StripIconSpacing {
-    package let width: CGFloat
+struct StripIconSpacing {
+    let width: CGFloat
     private let delta: CGVector
     private static let expansion: TimeInterval = 0.4
     private let duration: TimeInterval
     private let elapsed: TimeInterval
 
-    package init(width: CGFloat, step: CGVector, previous: Self?, oldStep: CGVector, after time: TimeInterval) {
+    init(width: CGFloat, step: CGVector, previous: Self?, oldStep: CGVector, after time: TimeInterval) {
         self.width = width
         if let previous, previous.width == width {
             delta = previous.delta
@@ -25,9 +25,9 @@ package struct StripIconSpacing {
         }
     }
 
-    package var remaining: TimeInterval { max(0, duration - elapsed) }
+    var remaining: TimeInterval { max(0, duration - elapsed) }
 
-    package func sample(_ step: CGVector, at time: TimeInterval) -> CGVector {
+    func sample(_ step: CGVector, at time: TimeInterval) -> CGVector {
         guard time < remaining else { return step }
         let t = CGFloat((elapsed + max(0, time)) / duration)
         func remainingWeight(_ progress: CGFloat) -> CGFloat {
