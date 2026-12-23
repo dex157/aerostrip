@@ -28,20 +28,19 @@ package struct StripMotion {
         shift = continues
             ? StripShiftPlayback(plan: update.shiftPlan, now: now, previous: previous.shift, from: previous.layout, to: next) : nil
         let timeline = StripShiftTimeline(shift, now: now)
-        let old = Dictionary(uniqueKeysWithValues: zip(previous.layout.slots, previous.cards).map { ($0.key, (slot: $0, card: $1)) })
+        let old = continues ? Dictionary(uniqueKeysWithValues: previous.cards.map { ($0.slot.key, $0) }) : [:]
 
         var cards = zip(next.slots, decorations).enumerated().map { index, element in
             let (slot, decorations) = element
-            let old = continues ? old[slot.key] : nil
-            return StripCardMotion(slot, at: index, timeline: timeline, origin: update.origins?[slot.key], previousSlot: old?.slot.geometry,
-                                   previous: old?.card, after: now - previous.start, decorations: decorations, in: panel)
+            return StripCardMotion(slot, at: index, timeline: timeline, origin: update.origins?[slot.key], previous: old[slot.key],
+                                   after: now - previous.start, decorations: decorations, in: panel)
         }
         // Decorations are compared in panel coordinates: a neighboring card can have a different vertical offset at the
         // same instant. The letters come last because each makes way for the icons of all the other cards.
         let icons = cards.map(\.iconFrames.all)
         for index in cards.indices {
             guard let size = decorations[index].letter else { continue }
-            cards[index].addLetter(size, previous: update.origins?[next.slots[index].key]?.letter, in: panel) { sample in
+            cards[index].addLetter(size, previous: update.origins?[cards[index].slot.key]?.letter, in: panel) { sample in
                 icons.indices.flatMap { $0 == index ? [] : icons[$0][sample] }
             }
         }
@@ -64,27 +63,24 @@ package struct StripMotion {
 
     // MARK: What is displayed
 
-    /// Where the next motion starts from. Until a layer has been shown, it is at the start of its track.
+    /// Where the next motion starts from.
     package func origins(displayed: [String: StripDisplayedCard], at now: TimeInterval) -> [String: StripMotionOrigin] {
-        Dictionary(uniqueKeysWithValues: zip(layout.slots, cards).enumerated().map { index, element in
-            let (slot, card) = element
-            let shown = displayed[slot.key], first = card.poses.first
-            return (slot.key, StripMotionOrigin(centerY: slot.centerY + (shown?.offsetY ?? first.offsetY),
-                                                projection: shown?.projection ?? first.projection,
+        Dictionary(uniqueKeysWithValues: cards.enumerated().map { index, card in
+            let slot = card.slot, shown = displayed[slot.key], pose = card.displayedPose(shown)
+            return (slot.key, StripMotionOrigin(centerY: slot.centerY + pose.offsetY, projection: pose.projection,
                                                 velocity: shift.map { $0.plan.velocity(at: now - $0.start, index: index) } ?? 0,
-                                                decorationScale: shown?.decorationScale ?? first.decorationScale,
+                                                decorationScale: pose.decorationScale,
                                                 letter: card.letter?.state(displayedY: shown?.letterY, after: now - start)))
         })
     }
 
     /// The card displayed under the panel point.
     package func slot(under point: CGPoint, displayed: [String: StripDisplayedCard]) -> StripSlotLayout? {
-        let first = Dictionary(uniqueKeysWithValues: zip(layout.slots, cards).map { ($0.key, $1.poses.first) })
+        let cards = Dictionary(uniqueKeysWithValues: cards.map { ($0.slot.key, $0) })
         return layout.slot { slot in
-            guard let pose = first[slot.key] else { return nil }
+            guard let pose = cards[slot.key]?.displayedPose(displayed[slot.key]) else { return nil }
             // Undo the translation of the card, then the projection inside it.
-            let shown = displayed[slot.key], projection = shown?.projection ?? pose.projection
-            return projection.inverse.apply(CGPoint(x: point.x, y: point.y - (shown?.offsetY ?? pose.offsetY)))
+            return pose.projection.inverse.apply(CGPoint(x: point.x, y: point.y - pose.offsetY))
         }
     }
 }

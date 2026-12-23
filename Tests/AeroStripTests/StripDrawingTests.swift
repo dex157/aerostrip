@@ -17,8 +17,9 @@ struct StripDrawingTests {
             let drawn = draw(stages, in: panel, snapshotsEnabled: snapshotsEnabled)
             for key in keys {
                 let slot = try #require(drawn.slots[key]), letter = try #require(slot.letter)
-                let badge = try #require(BadgeImage.label(key, scale: 2 * panel.imageScale, maxWidth: 1000))
-                let frame = letter.convert(badge.ink(in: letter.bounds.size), to: slot.preview)
+                let badge = try #require(BadgeImage.letter(key, scale: 2 * panel.imageScale, maxWidth: 1000))
+                let size = letter.bounds.size, ink = badge.visibleUnitRect.applying(CGAffineTransform(scaleX: size.width, y: size.height))
+                let frame = letter.convert(ink, to: slot.preview)
                 lines.append(edge == .left ? frame.minX : frame.maxX)
             }
         }

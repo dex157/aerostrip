@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Downward displacement in the title group's unscaled coordinates.
+/// Downward displacement in the letter group's unscaled coordinates.
 struct StripLetterMotion {
     struct State: Equatable, Sendable {
         var offset: CGFloat
@@ -62,7 +62,7 @@ struct StripLetterMotion {
         let physics = MotionPhysics(mass: 1, dampingRatio: 0.82, stiffness: 1024)
         var state = previous ?? State(offset: limits[0].required, velocity: 0)
         // Keep the first position continuous if the row changed under the
-        // title. Once clear, keep the row as a hard bound.
+        // letter. Once clear, keep the row as a hard bound.
         var clearingOwnRow = state.offset > limits[0].maximum
         var spring: SpringPlan?
         var began: TimeInterval = 0
@@ -102,7 +102,7 @@ struct StripLetterMotion {
     }
 }
 
-/// Slide the title down its card only as far as a neighboring decoration requires.
+/// Slide the letter down its card only as far as a neighboring decoration requires.
 private func clearLetterY(preferred: CGPoint, size: CGSize, minimumY: CGFloat, avoiding neighbors: [CGRect],
                           clearance: CGFloat, lowerIcons: [CGRect]) -> CGFloat {
     let halfWidth = size.width / 2 + clearance
@@ -116,7 +116,7 @@ private func clearLetterY(preferred: CGPoint, size: CGSize, minimumY: CGFloat, a
     for rect in row.sorted(by: { $0.maxY > $1.maxY }) where y + halfHeight > rect.minY && y - halfHeight < rect.maxY {
         y = max(floor, rect.minY - halfHeight)
     }
-    // In a compressed card, give up the upper gap if the title touches the icon row below.
+    // In a compressed card, give up the upper gap if the letter touches the icon row below.
     if clearance < 2, y < preferred.y, lowerIcons.contains(where: {
         $0.maxX >= preferred.x - size.width / 2 && $0.minX <= preferred.x + size.width / 2
             && $0.maxY >= y - size.height / 2 && $0.minY <= y + size.height / 2

@@ -14,7 +14,7 @@ extension StripDrawing {
         layer.shadowRadius = 3 * iconScale
         layer.shadowOffset = CGSize(width: 0, height: -iconScale)
         let corner = CALayer()
-        layers.title.addSublayer(corner)
+        layers.letterGroup.addSublayer(corner)
         corner.addSublayer(layer)
         layers.letter = layer
         play(motion.corner, on: corner)

@@ -3,9 +3,9 @@ import CoreGraphics
 /// An image drawn by the app.
 package struct StripImageSize {
     /// At the default size of the decorations.
-    package let size: CGSize
+    let size: CGSize
     /// The painted part, in the unit square.
-    package let ink: CGRect
+    let ink: CGRect
 
     package init(size: CGSize, ink: CGRect) {
         self.size = size

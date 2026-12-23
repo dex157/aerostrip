@@ -42,7 +42,7 @@ package struct StripIconRow {
     /// The change of spacing to continue in the next row of this card.
     let spacing: StripIconSpacing?
 
-    private let pictures: [StripIcon]
+    private let content: [StripIcon]
     /// Distance of each icon from the row origin, in icon steps.
     private let columns: [CGFloat]
     /// The lines the icons end up on once their spacing has changed.
@@ -57,16 +57,16 @@ package struct StripIconRow {
         self.lines = lines
         self.spaced = spaced ?? lines
         self.spacing = spacing
-        pictures = icons
+        content = icons
         badgeScale = lines.all.reduce(scale) { Self.badgeScale(in: $1, columns: columns, widths: icons.badgeWidths, limit: $0) }
     }
 
     package var icons: [Icon] {
         let shrink = spaced.map { line in
-            min(1, Self.badgeScale(in: line, columns: columns, widths: pictures.badgeWidths, limit: scale) / badgeScale)
+            min(1, Self.badgeScale(in: line, columns: columns, widths: content.badgeWidths, limit: scale) / badgeScale)
         }
-        return pictures.indices.map { i in
-            Icon(side: side(of: pictures[i]), center: spaced.map { $0.center(ofColumn: columns[i]) },
+        return content.indices.map { i in
+            Icon(side: side(of: content[i]), center: spaced.map { $0.center(ofColumn: columns[i]) },
                  badge: badgeSize(i).map { size in Badge(center: spaced.map { badgeCenter(i, size: size, on: $0) }, shrink: shrink) })
         }
     }
@@ -78,8 +78,8 @@ package struct StripIconRow {
             return frame.isEmpty ? nil : frame.offsetBy(dx: center.x - size.width / 2, dy: center.y - size.height / 2)
         }
         return lines.map { line in
-            pictures.indices.flatMap { i -> [CGRect] in
-                let icon = pictures[i], side = side(of: icon)
+            content.indices.flatMap { i -> [CGRect] in
+                let icon = content[i], side = side(of: icon)
                 let iconFrame = frame(icon.picture.ink, of: CGSize(width: side, height: side), at: line.center(ofColumn: columns[i]))
                 let badgeFrame = icon.badge.flatMap { badge in
                     badgeSize(i).flatMap { frame(badge.ink, of: $0, at: badgeCenter(i, size: $0, on: line)) }
@@ -98,7 +98,7 @@ package struct StripIconRow {
     }
 
     private func badgeSize(_ index: Int) -> CGSize? {
-        pictures[index].badge.map { CGSize(width: $0.size.width * badgeScale, height: $0.size.height * badgeScale) }
+        content[index].badge.map { CGSize(width: $0.size.width * badgeScale, height: $0.size.height * badgeScale) }
     }
 
     /// Straddles the painted corner of the icon, allowing for its transparent margin.

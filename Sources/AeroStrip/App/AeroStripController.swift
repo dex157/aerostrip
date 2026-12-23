@@ -37,13 +37,13 @@ final class AeroStripController {
         startSnapshotTimer()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in self.map { $0.perform($0.state.screensChanged()) } }
+        ) { [weak self] _ in self?.send { $0.screensChanged() } }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in self.map { $0.perform($0.state.screensChanged()) } }
+        ) { [weak self] _ in self?.send { $0.screensChanged() } }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in self.map { $0.perform($0.state.spaceChanged()) } }
+        ) { [weak self] _ in self?.send { $0.spaceChanged() } }
         configWatcher = ConfigWatcher(file: configFile.url) { [weak self] in self?.reloadConfig() }
     }
 
@@ -51,8 +51,10 @@ final class AeroStripController {
 
     private func handle(_ event: AeroEvent) {
         Log.debug("aero", "event \(event)")
-        perform(state.handle(event, now: Date()))
+        send { $0.handle(event, now: Date()) }
     }
+
+    private func send(_ transition: (inout StripState) -> [StripState.Effect]) { perform(transition(&state)) }
 
     private func perform(_ effects: [StripState.Effect]) {
         for effect in effects {
@@ -67,8 +69,8 @@ final class AeroStripController {
             case let .render(dropIn, periodicCapture): render(dropIn: dropIn, periodicCapture: periodicCapture)
             case .readWindows: readWindows()
             case .loadBindings: loadBindings()
-            case let .refresh(delay): later(delay) { $0.perform($0.state.refresh()) }
-            case let .placeStrip(delay): later(delay) { $0.perform($0.state.placeStrip()) }
+            case let .refresh(delay): later(delay) { $0.send { $0.refresh() } }
+            case let .placeStrip(delay): later(delay) { $0.send { $0.placeStrip() } }
             case let .checkPrediction(prediction, delay): later(delay) { $0.check(prediction) }
             }
         }
@@ -89,7 +91,7 @@ final class AeroStripController {
     private func check(_ prediction: StripState.Prediction) {
         guard state.prediction == prediction else { return }
         read(.userInteractive, Aero.focusedWorkspace) { controller, focused in
-            controller.perform(controller.state.expire(prediction, focused: focused))
+            controller.send { $0.expire(prediction, focused: focused) }
         }
     }
 
@@ -105,7 +107,7 @@ final class AeroStripController {
         // Keep polling geometry, missing snapshots and bindings even with periodic capture disabled.
         let interval = config.capturesPeriodically ? config.snapshotInterval : 3
         snapshotTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            self.map { $0.perform($0.state.tick()) }
+            self?.send { $0.tick() }
         }
     }
 
@@ -152,13 +154,13 @@ final class AeroStripController {
         // Remove the old panel before the new one appears.
         view = nil
         if !state.fullScreen {
-            view = StripView(icons: icons, onSettled: { [weak self] in self.map { $0.perform($0.state.refresh()) } },
+            view = StripView(icons: icons, onSettled: { [weak self] in self?.send { $0.refresh() } },
                              onClick: { Aero.focus(workspace: $0) })
         }
         badgeMonitor = state.fullScreen ? nil : badgeMonitor ?? DockBadgeMonitor { [weak self] badges in
             guard let self, self.badges != badges else { return }
             self.badges = badges
-            self.perform(self.state.refresh())
+            self.send { $0.refresh() }
         }
     }
 

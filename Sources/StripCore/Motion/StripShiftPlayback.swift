@@ -1,7 +1,7 @@
 import Foundation
 
 /// Snapshot contents and aspect ratios may change while a card is airborne.
-/// Only a new plan, different slots or a changed panel supersede the clock.
+/// Only a new plan or different slots supersede the clock.
 struct StripShiftPlayback {
     let plan: StripShiftPlan
     private(set) var start: TimeInterval

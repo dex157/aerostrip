@@ -6,13 +6,10 @@ struct BadgeImage {
     let size: CGSize
     let visibleUnitRect: CGRect
 
-    /// The painted part when the badge is drawn at `size`.
-    func ink(in size: CGSize) -> CGRect { visibleUnitRect.applying(CGAffineTransform(scaleX: size.width, y: size.height)) }
-
     private static let foreground = NSColor(white: 1, alpha: 0.96)
 
     /// A stage letter, truncated to `maxWidth`.
-    static func label(_ text: String, scale: CGFloat, maxWidth: CGFloat) -> BadgeImage? {
+    static func letter(_ text: String, scale: CGFloat, maxWidth: CGFloat) -> BadgeImage? {
         var attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: foreground]
         let string = text as NSString
         let textSize = string.size(withAttributes: attributes)

@@ -37,7 +37,8 @@ package struct StripPresentation: Equatable, Sendable {
     package static let empty = StripPresentation(layout: .empty, planLayout: .empty)
 }
 
-/// The next presentation and the motion that leads to it. Without a plan the cards are drawn in place.
+/// The next presentation and the motion that leads to it. Without a plan the cards stay in place or finish
+/// the shift they are in.
 package struct StripUpdate: Sendable {
     package let presentation: StripPresentation
     /// The poses the cards are displayed at. Nil when the cards do not move.

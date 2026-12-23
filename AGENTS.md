@@ -25,7 +25,7 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `Decorations`: where the icons, badges and stage letters go on a card, at rest and while it moves.
   - `Motion`: `StripMotion` turns an update, the previous motion, what is displayed and the sizes of the images into a
     `StripTrack` for each property that moves. The order of the steps and everything needed to continue an interrupted
-    motion stay inside it. The springs and the other parts are internal.
+    motion stay inside it. Of the parts, only the plan of the shift is visible outside, to the tests.
   - `Snapshots`: window images.
 - `Sources/AeroStrip`: the app. Swift 5 language mode.
   - `App`: `StripState` holds what is known about the workspaces and whether it is being read again. It changes only
@@ -40,7 +40,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `Drawing`: `StripView` owns the panel. `DrawnStrip.redraw` decides whether what is asked for is drawn now, waits for the
     cards to come to rest or is there already. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one:
     it loads the images, builds the layers and plays the tracks of `StripMotion`. `CardContent` is what a card shows, made by
-    `.snapshots` or `.icons`. The pass picks one of them once; what differs between the two kinds of card belongs there.
+    `.snapshots` or `.icons`. What differs between the two kinds of card belongs there; otherwise only `drawWindows` tells
+    them apart, because their windows are different layers.
 - `Tests`: Swift Testing (`@Test`, `#expect`), one target per module.
 - `packaging`, `scripts`, `.github/workflows`: app bundle, cask template, CI and releases. See `docs/releasing.md`.
 
@@ -48,8 +49,9 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 
 - No global variables and no shared mutable state. Logic is a function from values to values; a decision about workspaces
   or about when to read them belongs in `StripState`, a decision about geometry or motion in StripCore.
-- What is displayed in the middle of a motion is read from the presentation layers and passed to `StripMotion` as values.
-  Do not derive it from the clock.
+- Where the cards and letters are displayed in the middle of a motion is read from the presentation layers and passed to
+  `StripMotion` as values. Do not derive it from the clock. Only what the layers cannot tell, the velocities and the
+  icon spacing, is sampled from the interrupted motion.
 - A class is for something with a lifetime: a panel, a timer, a process, a cache. It ends with its object, so prefer
   dropping the object to a `stop()` that resets fields.
 - Pass the time, the screen and the settings in as parameters. Only the controller and the classes above read them.
@@ -75,6 +77,7 @@ with a warning for bad values, a place in `hasSameGeometry` if it changes the pa
 
 ## Code style
 
+- Name things as `GLOSSARY.md` does.
 - `.swift-format` sets the formatting: 4 spaces, lines up to 140 characters. Format only the lines you change; do not
   mix a repository-wide reformat with other work.
 - Comments and docs are in plain English. Comment on why, or on a constraint the code cannot show. Do not narrate the

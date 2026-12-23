@@ -5,7 +5,7 @@ package struct StripPanelGeometry: Equatable, Sendable {
     /// The area the cards are laid out in. It goes past the screen edge by `overhang`.
     package let stripAreaAX: CGRect
     package let frameAppKit: CGRect
-    package let onLeft: Bool
+    let onLeft: Bool
     package let capacity: Int
     /// How far the panel goes past the screen edge, so that the cards end up `marginX` away from it.
     package let overhang: CGFloat

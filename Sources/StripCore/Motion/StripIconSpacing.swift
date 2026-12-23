@@ -19,7 +19,7 @@ struct StripIconSpacing {
         } else {
             let from = previous?.sample(oldStep, at: time) ?? step
             delta = CGVector(dx: from.dx - step.dx, dy: from.dy - step.dy)
-            // Give the title a head start on expansion. Retract before it returns.
+            // Give the letter a head start on expansion. Retract before it returns.
             duration = delta == .zero ? 0 : (abs(from.dx) < abs(step.dx) ? Self.expansion : 0.13)
             elapsed = 0
         }
@@ -34,7 +34,7 @@ struct StripIconSpacing {
             let u = min(1, max(0, progress))
             return 1 - u * u * (3 - 2 * u)
         }
-        // On expansion follow a shallow arc around the departing title.
+        // On expansion follow a shallow arc around the departing letter.
         let expanding = duration == Self.expansion
         let x = remainingWeight(expanding ? (t - 0.2) / 0.8 : t)
         let y = remainingWeight(expanding ? t * 2 : t)

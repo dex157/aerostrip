@@ -42,7 +42,7 @@ struct StripDrawing {
                 : CardContent.icons(slot, badges: style.badges, scale: imageScale, cache: icons)
         }
         let letters = slots.map { slot in
-            slot.key.isEmpty ? nil : BadgeImage.label(slot.key, scale: imageScale, maxWidth: panel.maximumLetterWidth)
+            slot.key.isEmpty ? nil : BadgeImage.letter(slot.key, scale: imageScale, maxWidth: panel.maximumLetterWidth)
         }
         let motion = StripMotion(update, decorations: zip(contents, letters).map { $0.decorations(letter: $1) }, in: panel,
                                  previous: previous.motion, at: now)
@@ -125,7 +125,7 @@ struct StripDrawing {
 
     private mutating func addDecorationGroups(_ card: Card, layers: SlotLayers) {
         let decorationScale = card.motion.decorationScale
-        layers.preview.addSublayer(layers.title)
+        layers.preview.addSublayer(layers.letterGroup)
         layers.foreground.addSublayer(layers.icons)
         // Lay out in the decoration group's own coordinates. Its uniform scale changes the
         // lettering, icon pixels, row spacing and shadows together while the card changes rank.

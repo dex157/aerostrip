@@ -28,12 +28,12 @@ struct DrawnStrip {
     var layout: StripLayout { presentation.layout }
 }
 
-/// The layers of one card. Previews and titles paint below every app icon. Both wrappers for a stage share
+/// The layers of one card. Previews and letters paint below every app icon. Both wrappers for a stage share
 /// the same timing while occupying separate paint levels.
 struct SlotLayers {
     let preview: CALayer
     let foreground: CALayer
-    let title = CALayer()
+    let letterGroup = CALayer()
     let icons = CALayer()
     /// Carries the card's projection during a shift.
     var projection: CALayer?
@@ -51,7 +51,7 @@ struct SlotLayers {
         }
     }
 
-    var decorations: [CALayer] { [title, icons] }
+    var decorations: [CALayer] { [letterGroup, icons] }
 }
 
 extension DrawnStrip {
@@ -73,7 +73,7 @@ extension SlotLayers {
                            projection: projection?.presentation().map { StripProjection($0.transform) },
                            // transform.scale also scales Z, so affineTransform() returns identity mid-shift.
                            // This group only scales uniformly; resume at its displayed X scale.
-                           decorationScale: title.presentation()?.transform.m11,
+                           decorationScale: letterGroup.presentation()?.transform.m11,
                            letterY: letter?.presentation()?.position.y)
     }
 }

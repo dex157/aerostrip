@@ -76,7 +76,7 @@ package struct StripSlotLayout: Equatable, Sendable {
 /// Rendered strip geometry with the panel frame and slots.
 package struct StripLayout: Equatable, Sendable {
     package let panelFrameAppKit: CGRect
-    package let onLeft: Bool
+    let onLeft: Bool
     package let slots: [StripSlotLayout]
     /// Card size relative to the default.
     let sizeScale: CGFloat
@@ -103,7 +103,7 @@ package struct StripLayout: Equatable, Sendable {
         }
     }
 
-    package func sharesPanel(with other: StripLayout) -> Bool {
+    func sharesPanel(with other: StripLayout) -> Bool {
         panelFrameAppKit == other.panelFrameAppKit && onLeft == other.onLeft
     }
 

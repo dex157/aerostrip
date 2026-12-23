@@ -3,6 +3,7 @@ import Foundation
 
 /// The motion of one card and its decorations.
 package struct StripCardMotion {
+    let slot: StripSlotLayout
     /// Whether the card falls from above.
     package let drops: Bool
     /// For each row of the card's decorations. Nil when the card is seen edge-on and has no place for the row.
@@ -22,13 +23,14 @@ package struct StripCardMotion {
     /// Scale of the group with the icons, the badges and the letter. Their places are in the group's coordinates.
     package var decorationScale: StripTrack<CGFloat> { poses.map(\.decorationScale) }
 
-    /// `origin` is where the card is displayed. `previous` is the motion it interrupts, which started `time` ago in
-    /// `previousSlot`; both are nil when there is nothing to continue.
+    /// `origin` is where the card is displayed. `previous` is the motion it interrupts, which started `time` ago, or nil
+    /// when there is nothing to continue.
     init(_ slot: StripSlotLayout, at index: Int, timeline: StripShiftTimeline, origin: StripMotionOrigin?,
-         previousSlot: StripSlotGeometry?, previous: StripCardMotion?, after time: TimeInterval,
-         decorations: StripCardDecorations, in panel: StripPanelGeometry) {
+         previous: StripCardMotion?, after time: TimeInterval, decorations: StripCardDecorations, in panel: StripPanelGeometry) {
+        self.slot = slot
         drops = index == 0 && timeline.plan?.drops == true
         let dropsAnew = drops && !timeline.resumed
+        let previousSlot = previous?.slot.geometry
         shift = timeline.plan.flatMap { plan in
             guard timeline.resumed else {
                 return StripSlotShift(slot: slot.geometry, fromCenterY: slot.centerY + plan.offset(at: 0, index: index),
@@ -55,6 +57,12 @@ package struct StripCardMotion {
             frames.combined(with: poses.combined(with: row.inkFrames) { pose, inks in inks.map(pose.panelFrame) }, +)
         }
         self.poses = poses
+    }
+
+    /// The pose the card is displayed at. Until a layer has been shown, it is at the start of its track.
+    func displayedPose(_ shown: StripDisplayedCard?) -> (offsetY: CGFloat, projection: StripProjection, decorationScale: CGFloat) {
+        let first = poses.first
+        return (shown?.offsetY ?? first.offsetY, shown?.projection ?? first.projection, shown?.decorationScale ?? first.decorationScale)
     }
 
     /// `neighbors` returns the painted parts of other cards' icons at a sample of `poses.all`.

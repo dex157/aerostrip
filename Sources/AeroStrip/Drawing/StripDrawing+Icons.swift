@@ -5,19 +5,21 @@ extension StripDrawing {
     mutating func addIcons(_ card: Card, layers: SlotLayers) {
         for (content, row) in zip(card.content.rows, card.motion.rows) {
             guard let row else { continue }
-            for (index, (image, icon)) in zip(content.icons, row.icons).enumerated() {
+            for (index, (icon, motion)) in zip(content.icons, row.icons).enumerated() {
                 let layer = CALayer()
-                layer.bounds = CGRect(x: 0, y: 0, width: icon.side, height: icon.side)
-                layer.contents = image.image
+                layer.bounds = CGRect(x: 0, y: 0, width: motion.side, height: motion.side)
+                layer.contents = icon.image
                 layer.contentsGravity = .resizeAspect
                 layer.contentsScale = scale
                 layer.zPosition = CGFloat(content.icons.count - index)
-                layer.shadowOpacity = image.castsShadow ? CardStyle.shadowOpacity : 0
+                layer.shadowOpacity = icon.castsShadow ? CardStyle.shadowOpacity : 0
                 layer.shadowRadius = 3 * row.scale
                 layer.shadowOffset = CGSize(width: 0, height: -row.scale)
                 layers.icons.addSublayer(layer)
-                play(icon.center, on: layer)
-                if let badge = image.badge, let motion = icon.badge { addBadge(badge, motion, scale: row.badgeScale, card, layers: layers) }
+                play(motion.center, on: layer)
+                if let badge = icon.badge, let motion = motion.badge {
+                    addBadge(badge, motion, scale: row.badgeScale, card, layers: layers)
+                }
             }
         }
     }
