@@ -51,8 +51,7 @@ struct ConfigOption {
             Damping, on the same scale. Lower values bounce more; 1 settles almost without overshoot.
             """),
         flag("badges.enabled", \.badgesEnabled, """
-            Set to true to show Dock badges on the app icons. AeroStrip then checks that it may read them from the Dock, and
-            macOS asks for the permission until you give it. See "Permissions" in the README.
+            Set to true to show Dock badges on the app icons.
             """),
         flag("snapshots.enabled", \.snapshotsEnabled, """
             Set to true to show live window previews. macOS then asks for the Screen Recording permission and shows

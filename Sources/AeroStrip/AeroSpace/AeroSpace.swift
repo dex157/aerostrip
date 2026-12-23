@@ -8,18 +8,7 @@ enum Aero {
             .first { FileManager.default.isExecutableFile(atPath: $0) } ?? "/opt/homebrew/bin/aerospace"
     }
 
-    private static func run(_ args: [String]) -> Data? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = args
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return process.terminationStatus == 0 ? data : nil
-    }
+    private static func run(_ args: [String]) -> Data? { commandOutput(of: executable, args) }
 
     static func windows() -> [AeroWindow]? {
         run(["list-windows", "--all", "--json", "--format",
