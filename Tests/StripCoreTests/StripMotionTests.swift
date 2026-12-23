@@ -37,7 +37,7 @@ private struct Screen {
                                                 origins: motion.origins(displayed: displayed, at: now), physics: .balanced)
         let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
         let icon = StripIcon(.icon(ink: whole), badge: badge.map { StripImageSize(size: CGSize(width: $0, height: 14), ink: whole) })
-        let decorations = StripCardDecorations(rows: [(.corner, [icon, icon])],
+        let decorations = StripCardDecorations(rows: [.init([icon, icon], at: .corner)],
                                                letter: StripImageSize(size: CGSize(width: 20, height: 20), ink: whole))
         motion = StripMotion(update, decorations: update.layout.slots.map { _ in decorations }, in: panel, previous: motion, at: now)
         motion.publish(at: now + build)

@@ -27,7 +27,7 @@ struct StripDecorationTests {
         let stages = (1...5).map { StripRenderStage(key: String($0), windows: [StripRenderWindow(id: 1, pid: 1, frameAX: Self.screen)]) }
         let update = StripPresentation.empty.update(to: stages, in: panel, dropInKey: nil, origins: nil, physics: .balanced)
         let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
-        let decorations = StripCardDecorations(rows: [(.corner, [StripIcon(.icon(ink: whole), badge: nil)])],
+        let decorations = StripCardDecorations(rows: [.init([StripIcon(.icon(ink: whole), badge: nil)], at: .corner)],
                                                letter: StripImageSize(size: Self.letterSize, ink: whole))
         let motion = StripMotion(update, decorations: update.layout.slots.map { _ in decorations }, in: panel, previous: StripMotion(), at: 0)
         let cards = try zip(update.layout.slots, motion.cards).map { slot, card in

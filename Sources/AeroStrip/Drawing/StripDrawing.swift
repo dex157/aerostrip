@@ -13,10 +13,11 @@ enum CardStyle {
 struct StripDrawing {
     /// A card's content and its motion.
     struct Card {
-        let slot: StripSlotLayout
         let content: CardContent
         let letter: BadgeImage?
         let motion: StripCardMotion
+
+        var slot: StripSlotLayout { motion.slot }
     }
 
     let style: StripStyle
@@ -35,19 +36,18 @@ struct StripDrawing {
 
     init(_ update: StripUpdate, in panel: StripPanelGeometry, style: StripStyle, scale: CGFloat, previous: DrawnStrip,
          now: CFTimeInterval, icons: AppIconCache, snapshots: WindowSnapshots) {
-        let slots = update.layout.slots, imageScale = scale * panel.imageScale
-        let contents = slots.map { slot in
-            style.snapshotsEnabled
+        let imageScale = scale * panel.imageScale
+        let images = update.layout.slots.map { slot in
+            let content = style.snapshotsEnabled
                 ? CardContent.snapshots(slot, from: snapshots, badges: style.badges, scale: imageScale, cache: icons)
                 : CardContent.icons(slot, badges: style.badges, scale: imageScale, cache: icons)
+            let letter = slot.key.isEmpty ? nil : BadgeImage.letter(slot.key, scale: imageScale, maxWidth: panel.maximumLetterWidth)
+            return (content: content, letter: letter)
         }
-        let letters = slots.map { slot in
-            slot.key.isEmpty ? nil : BadgeImage.letter(slot.key, scale: imageScale, maxWidth: panel.maximumLetterWidth)
-        }
-        let motion = StripMotion(update, decorations: zip(contents, letters).map { $0.decorations(letter: $1) }, in: panel,
+        let motion = StripMotion(update, decorations: images.map { $0.content.decorations(letter: $0.letter) }, in: panel,
                                  previous: previous.motion, at: now)
-        cards = slots.indices.map { Card(slot: slots[$0], content: contents[$0], letter: letters[$0], motion: motion.cards[$0]) }
-        drawn = DrawnStrip(motion: motion, style: style, scale: scale, isComplete: contents.allSatisfy(\.isComplete))
+        cards = zip(images, motion.cards).map { Card(content: $0.content, letter: $0.letter, motion: $1) }
+        drawn = DrawnStrip(motion: motion, style: style, scale: scale, isComplete: images.allSatisfy(\.content.isComplete))
         self.previous = previous.slots
         self.panel = panel
         self.style = style

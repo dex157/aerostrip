@@ -40,10 +40,20 @@ package struct StripCardDecorations {
         case centered(on: [StripWindowLayout])
     }
 
-    let rows: [(place: RowPlace, icons: [StripIcon])]
+    package struct Row {
+        let place: RowPlace
+        let icons: [StripIcon]
+
+        package init(_ icons: [StripIcon], at place: RowPlace) {
+            self.place = place
+            self.icons = icons
+        }
+    }
+
+    let rows: [Row]
     let letter: StripImageSize?
 
-    package init(rows: [(place: RowPlace, icons: [StripIcon])], letter: StripImageSize?) {
+    package init(rows: [Row], letter: StripImageSize?) {
         self.rows = rows
         self.letter = letter
     }

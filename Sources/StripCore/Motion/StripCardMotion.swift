@@ -3,7 +3,7 @@ import Foundation
 
 /// The motion of one card and its decorations.
 package struct StripCardMotion {
-    let slot: StripSlotLayout
+    package let slot: StripSlotLayout
     /// Whether the card falls from above.
     package let drops: Bool
     /// For each row of the card's decorations. Nil when the card is seen edge-on and has no place for the row.
@@ -42,8 +42,9 @@ package struct StripCardMotion {
         }
         startScale = timeline.resumed ? previous?.startScale : origin?.decorationScale
         let poses = StripTrack(slot, at: index, timeline: timeline, shift: shift, startScale: startScale)
-        rows = decorations.rows.map { place, icons in
-            switch place {
+        rows = decorations.rows.map { row in
+            let icons = row.icons
+            switch row.place {
             case .corner:
                 // Continue the spacing the icons are displayed with, unless the card drops in anew.
                 let spacing = dropsAnew ? nil : previous?.rows.first??.spacing

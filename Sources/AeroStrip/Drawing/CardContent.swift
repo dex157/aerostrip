@@ -12,6 +12,11 @@ struct CardContent {
         let badge: BadgeImage?
     }
 
+    struct Row {
+        let place: StripCardDecorations.RowPlace
+        let icons: [Icon]
+    }
+
     enum Windows {
         /// The snapshots there are. Any other window is drawn as a silhouette.
         case thumbnails([WindowID: CGImage])
@@ -22,7 +27,7 @@ struct CardContent {
     /// Nil lets the desktop show between the windows.
     let background: CGColor?
     let windows: Windows
-    let rows: [(place: StripCardDecorations.RowPlace, icons: [Icon])]
+    let rows: [Row]
     /// False when an icon could not be loaded.
     let isComplete: Bool
 
@@ -41,21 +46,21 @@ struct CardContent {
         // Keep the gaps between screenshots on the card.
         return CardContent(background: NSColor(white: 0.06, alpha: 0.16).cgColor,
                            windows: .thumbnails(Dictionary(images, uniquingKeysWith: { first, _ in first })),
-                           rows: [(.corner, row)], isComplete: isComplete)
+                           rows: [Row(place: .corner, icons: row)], isComplete: isComplete)
     }
 
     /// Windows filled with the backgrounds of their icons, and the marks of the icons in the middle of the windows.
     static func icons(_ slot: StripSlotLayout, badges: [String: String], scale: CGFloat, cache: AppIconCache) -> CardContent {
         let windows = slot.windowsInDesktopOrder
         var badged: Set<URL> = []
-        var groups: [WindowGroup] = [], rows: [(place: StripCardDecorations.RowPlace, icons: [Icon])] = [], isComplete = true
+        var groups: [WindowGroup] = [], rows: [Row] = [], isComplete = true
         for indices in windowIconGroups(windows.map(\.frameAX)) {
             let group = indices.map { windows[$0] }
             let loaded = cache.load(group.map(\.pid), scale: scale, framed: true)
             isComplete = isComplete && loaded.isComplete
             let backgrounds = loaded.icons.map { $0.artwork?.background ?? ThumbnailLayer.placeholder }
             groups.append(WindowGroup(windows: group, backgrounds: backgrounds))
-            rows.append((.centered(on: group), loaded.icons.map { icon in
+            rows.append(Row(place: .centered(on: group), icons: loaded.icons.map { icon in
                 // An app's badge appears once per card.
                 let isFirst = icon.applicationURL.map { badged.insert($0).inserted } == true
                 return Icon(image: icon.artwork?.mark ?? icon.bitmap,
@@ -68,7 +73,9 @@ struct CardContent {
     }
 
     func decorations(letter: BadgeImage?) -> StripCardDecorations {
-        StripCardDecorations(rows: rows.map { ($0.place, $0.icons.map { StripIcon($0.picture, badge: $0.badge?.imageSize) }) },
+        StripCardDecorations(rows: rows.map { row in
+            StripCardDecorations.Row(row.icons.map { StripIcon($0.picture, badge: $0.badge?.imageSize) }, at: row.place)
+        },
                              letter: letter?.imageSize)
     }
 }
