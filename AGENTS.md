@@ -88,7 +88,8 @@ A new option needs a property with its default in `AeroStripConfig`, an entry in
 
 ## Trying a change
 
-Unit tests do not cover drawing. To look at a change, run `AEROSTRIP_DEBUG=1 swift run AeroStrip`; logs go to stderr.
+`StripAnimationTests` renders the moving cards offscreen and checks where they are; it needs Metal. Nothing checks how the
+strip looks. To look at a change, run `AEROSTRIP_DEBUG=1 swift run AeroStrip`; logs go to stderr.
 The user probably has their own copy running: ask before you stop it, and do not edit their
 `~/.config/aerostrip/aerostrip.toml`. Point `XDG_CONFIG_HOME` at a temporary directory to test other settings.
 
