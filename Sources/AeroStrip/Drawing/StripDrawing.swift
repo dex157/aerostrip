@@ -14,12 +14,9 @@ struct StripDrawing {
     /// A card's content and its motion.
     struct Card {
         let slot: StripSlotLayout
-        let images: CardImages
+        let content: CardContent
+        let letter: BadgeImage?
         let motion: StripCardMotion
-        let item: CALayer
-        let fills: [WindowID: CALayer]
-
-        var geometry: StripSlotGeometry { slot.geometry }
     }
 
     let style: StripStyle
@@ -28,76 +25,66 @@ struct StripDrawing {
 
     private let now: CFTimeInterval
     private let previous: [String: SlotLayers]
-    private let images: [CardImages]
-    private let snapshots: WindowSnapshots
+    private let cards: [Card]
 
     private(set) var drawn: DrawnStrip
     private var dropLayers: [CALayer] = []
     private var pending: [(layer: CALayer, animation: CAKeyframeAnimation)] = []
 
-    private var layout: StripLayout { drawn.layout }
     private var size: CGSize { panel.frameAppKit.size }
 
     init(_ update: StripUpdate, in panel: StripPanelGeometry, style: StripStyle, scale: CGFloat, previous: DrawnStrip,
          now: CFTimeInterval, icons: AppIconCache, snapshots: WindowSnapshots) {
-        images = update.layout.slots.map {
-            CardImages($0, style: style, scale: scale * panel.imageScale, maximumLetterWidth: panel.maximumLetterWidth, cache: icons)
+        let slots = update.layout.slots, imageScale = scale * panel.imageScale
+        let contents = slots.map { slot in
+            style.snapshotsEnabled
+                ? CardContent.snapshots(slot, from: snapshots, badges: style.badges, scale: imageScale, cache: icons)
+                : CardContent.icons(slot, badges: style.badges, scale: imageScale, cache: icons)
         }
-        let motion = StripMotion(update, decorations: images.map(\.decorations), in: panel, previous: previous.motion, at: now)
-        drawn = DrawnStrip(motion: motion, style: style, scale: scale, isComplete: images.allSatisfy(\.isComplete))
+        let letters = slots.map { slot in
+            slot.key.isEmpty ? nil : BadgeImage.label(slot.key, scale: imageScale, maxWidth: panel.maximumLetterWidth)
+        }
+        let motion = StripMotion(update, decorations: zip(contents, letters).map { $0.decorations(letter: $1) }, in: panel,
+                                 previous: previous.motion, at: now)
+        cards = slots.indices.map { Card(slot: slots[$0], content: contents[$0], letter: letters[$0], motion: motion.cards[$0]) }
+        drawn = DrawnStrip(motion: motion, style: style, scale: scale, isComplete: contents.allSatisfy(\.isComplete))
         self.previous = previous.slots
         self.panel = panel
         self.style = style
         self.scale = scale
         self.now = now
-        self.snapshots = snapshots
     }
 
     /// The finished cards, with every icon above every preview.
     var cardLayers: [CALayer] {
-        let slots = layout.slots.compactMap { drawn.slots[$0.key] }
+        let slots = cards.compactMap { drawn.slots[$0.slot.key] }
         return slots.map(\.preview) + slots.map(\.foreground)
     }
 
     mutating func drawCards() {
-        for (slot, (images, motion)) in zip(layout.slots, zip(images, drawn.motion.cards)) {
-            var layers = SlotLayers(reusing: previous[slot.key], size: size)
-            let card = drawCard(slot, images: images, motion: motion, layers: &layers)
+        for card in cards {
+            var layers = SlotLayers(reusing: previous[card.slot.key], size: size)
+            let item = drawCard(card, layers: &layers)
             addDecorationGroups(card, layers: layers)
             addIcons(card, layers: layers)
             addLetter(card, layers: &layers)
-            if motion.drops { dropLayers = [card.item] + layers.decorations }
-            drawn.slots[slot.key] = layers
+            if card.motion.drops { dropLayers = [item] + layers.decorations }
+            drawn.slots[card.slot.key] = layers
         }
     }
 
     // MARK: Cards
 
-    private mutating func drawCard(_ slot: StripSlotLayout, images: CardImages, motion: StripCardMotion,
-                                   layers: inout SlotLayers) -> Card {
-        let geometry = slot.geometry
+    /// Returns the layer with the card's background and windows.
+    private mutating func drawCard(_ card: Card, layers: inout SlotLayers) -> CALayer {
+        let geometry = card.slot.geometry, motion = card.motion
         let item = CALayer()
         item.anchorPoint = .zero
         item.bounds = CGRect(origin: .zero, size: geometry.itemSize)
         item.position = .zero
         item.transform = geometry.homography.caTransform3D
-        // Keep the gaps between screenshots on the card, but let icon corners expose the desktop.
-        if style.snapshotsEnabled { item.backgroundColor = NSColor(white: 0.06, alpha: 0.16).cgColor }
-        var fills: [WindowID: CALayer] = [:]
-        for window in slot.windows {
-            let content: CALayer
-            if style.snapshotsEnabled {
-                let thumbnail = ThumbnailLayer(window, contentsScale: scale)
-                thumbnail.show(snapshots.thumbnailImage(for: window.id, matching: window.frameAX.size))
-                drawn.thumbnails[window.id] = thumbnail
-                content = thumbnail.layer
-            } else {
-                content = makeWindowOutline(window, contentsScale: scale)
-                fills[window.id] = content
-            }
-            item.addSublayer(makeWindowLayer(window, content: content, clippedTo: item.bounds,
-                                             cornerRadius: style.snapshotsEnabled ? ThumbnailLayer.cornerRadius : outlineCornerRadius))
-        }
+        item.backgroundColor = card.content.background
+        item.sublayers = drawWindows(of: card, clippedTo: item.bounds)
 
         let restingY = layers.preview.position.y
         play(motion.offsetY, on: layers.preview, "position.y") { NSNumber(value: restingY + $0) }
@@ -112,7 +99,28 @@ struct StripDrawing {
         } else {
             layers.preview.addSublayer(item)
         }
-        return Card(slot: slot, images: images, motion: motion, item: item, fills: fills)
+        return item
+    }
+
+    private mutating func drawWindows(of card: Card, clippedTo bounds: CGRect) -> [CALayer] {
+        switch card.content.windows {
+        case .thumbnails(let images):
+            return card.slot.windows.map { window in
+                let thumbnail = ThumbnailLayer(window, contentsScale: scale)
+                thumbnail.show(images[window.id])
+                drawn.thumbnails[window.id] = thumbnail
+                return makeWindowLayer(window, content: thumbnail.layer, clippedTo: bounds, cornerRadius: ThumbnailLayer.cornerRadius)
+            }
+        case .outlines(let groups):
+            var fills: [WindowID: WindowFill] = [:]
+            for case let (group, row?) in zip(groups, card.motion.rows) {
+                fills.merge(group.fills(behind: row, on: card.slot.geometry, scale: scale)) { first, _ in first }
+            }
+            return card.slot.windows.map { window in
+                makeWindowLayer(window, content: makeWindowOutline(window, fill: fills[window.id], contentsScale: scale),
+                                clippedTo: bounds, cornerRadius: outlineCornerRadius)
+            }
+        }
     }
 
     private mutating func addDecorationGroups(_ card: Card, layers: SlotLayers) {
@@ -171,18 +179,18 @@ struct StripDrawing {
     /// The decorations of a dropping card fade in with the card itself.
     private mutating func fadeInDecorations(ofNewCardsFrom start: CFTimeInterval) {
         guard style.animations else { return }
-        for (slot, card) in zip(layout.slots, drawn.motion.cards) where !card.drops {
-            let fadeStart: CFTimeInterval
-            if let previous = previous[slot.key] {
+        for card in cards where !card.motion.drops {
+            let key = card.slot.key, fadeStart: CFTimeInterval
+            if let previous = previous[key] {
                 // The layers are new after every pass. Continue fading from the original start time.
                 guard let running = previous.fadeStart, now < running + CardStyle.decorationFadeDuration else { continue }
                 fadeStart = running
             } else {
                 fadeStart = start
             }
-            fadeIn(drawn.slots[slot.key]?.decorations ?? [], from: fadeStart, duration: CardStyle.decorationFadeDuration,
+            fadeIn(drawn.slots[key]?.decorations ?? [], from: fadeStart, duration: CardStyle.decorationFadeDuration,
                    timing: CAMediaTimingFunction(controlPoints: 0.55, 0, 0.8, 0.45))
-            drawn.slots[slot.key]?.fadeStart = fadeStart
+            drawn.slots[key]?.fadeStart = fadeStart
         }
     }
 

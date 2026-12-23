@@ -4,7 +4,7 @@ import StripCore
 extension StripDrawing {
     /// Puts the stage letter on the corner of its card.
     mutating func addLetter(_ card: Card, layers: inout SlotLayers) {
-        guard let badge = card.images.letter, let motion = card.motion.letter else { return }
+        guard let badge = card.letter, let motion = card.motion.letter else { return }
         let iconScale = panel.iconScale
         let layer = CALayer()
         layer.bounds = CGRect(x: 0, y: 0, width: badge.size.width * iconScale, height: badge.size.height * iconScale)

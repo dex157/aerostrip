@@ -39,7 +39,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `Capture`: ScreenCaptureKit snapshots and their cache.
   - `Drawing`: `StripView` owns the panel. `DrawnStrip.redraw` decides whether what is asked for is drawn now, waits for the
     cards to come to rest or is there already. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one:
-    it loads the images, builds the layers and plays the tracks of `StripMotion`.
+    it loads the images, builds the layers and plays the tracks of `StripMotion`. `CardContent` is what a card shows, made by
+    `.snapshots` or `.icons`. The pass picks one of them once; what differs between the two kinds of card belongs there.
 - `Tests`: Swift Testing (`@Test`, `#expect`), one target per module.
 - `packaging`, `scripts`, `.github/workflows`: app bundle, cask template, CI and releases. See `docs/releasing.md`.
 

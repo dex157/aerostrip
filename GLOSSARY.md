@@ -4,6 +4,14 @@ A strip of workspace cards drawn on top of the AeroSpace window manager.
 
 ## Language
 
+**Snapshot card**:
+A card that shows its windows as they look, with the icons of its apps in the corner.
+_Avoid_: Thumbnail card, preview card
+
+**Icon card**:
+A card that shows its windows as outlines in the colors of their apps, with an icon in the middle of each window or stack of windows.
+_Avoid_: Framed icon card, outline card
+
 **Shift**:
 The movement of the cards to their new places when their order changes.
 _Avoid_: Transition, reorder animation

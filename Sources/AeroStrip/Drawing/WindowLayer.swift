@@ -37,14 +37,18 @@ private func makeContentLayer(_ window: StripWindowLayout, contentsScale: CGFloa
     return layer
 }
 
-/// A window without a snapshot, to be filled with the color of its app.
-func makeWindowOutline(_ window: StripWindowLayout, contentsScale: CGFloat) -> CALayer {
+/// A window without a snapshot. `fill` is nil until the icon of its app has been loaded.
+func makeWindowOutline(_ window: StripWindowLayout, fill: WindowFill?, contentsScale: CGFloat) -> CALayer {
     let layer = makeContentLayer(window, contentsScale: contentsScale)
     layer.cornerCurve = .continuous
     layer.cornerRadius = outlineCornerRadius
     layer.borderWidth = 1
     layer.borderColor = NSColor(white: 1, alpha: 0.38).cgColor
-    layer.backgroundColor = NSColor(white: 0.14, alpha: 0.82).cgColor
+    layer.backgroundColor = fill?.color ?? NSColor(white: 0.14, alpha: 0.82).cgColor
+    if let backdrop = fill?.backdrop {
+        layer.contents = backdrop.image
+        layer.contentsRect = backdrop.part
+    }
     return layer
 }
 
