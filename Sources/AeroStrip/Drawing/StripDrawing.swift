@@ -158,7 +158,7 @@ struct StripDrawing {
         pending.append((layer, animation))
     }
 
-    /// Starts everything at once and returns when the last movement ends.
+    /// Starts everything at once and returns when the motion ends, or nil when there is none.
     mutating func startAnimations(at published: CFTimeInterval) -> CFTimeInterval? {
         drawn.motion.publish(at: published)
         let start = drawn.motion.start, dropStart = drawn.motion.dropStart
@@ -173,7 +173,9 @@ struct StripDrawing {
         for layers in drawn.slots.values {
             layers.preview.animation(forKey: "position.y").map { layers.foreground.add($0, forKey: "position.y") }
         }
-        return pending.map { start + $0.animation.duration }.max()
+        // The shift counts even when every card left in the strip is still: the one that left was in motion too.
+        let shiftEnd = drawn.motion.remainingShift(at: start).map { start + $0 }
+        return (pending.map { start + $0.animation.duration } + [shiftEnd].compactMap { $0 }).max()
     }
 
     /// The decorations of a dropping card fade in with the card itself.

@@ -46,6 +46,32 @@ struct StripDrawingTests {
 }
 
 /// Draws the cards at rest.
+struct StripMotionEndTests {
+    /// The click band holds the place of a card that left until the shift ends, even if no other card moves.
+    @Test func motionEndsWithTheShiftWhenTheRemainingCardsAreStill() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let panel = StripPanelGeometry(visibleAX: screen, coordinates: ScreenCoordinateSpace(primaryHeight: screen.height), edge: .right,
+                                       metrics: StripMetrics(cardHeight: 120, perspective: 0, alignment: .bottom, shrink: .off))
+        let style = StripStyle(snapshotsEnabled: false, animations: true, reduceMotion: false, badges: [:])
+        func show(_ keys: [String], after previous: DrawnStrip, at now: TimeInterval) -> (drawn: DrawnStrip, end: TimeInterval?) {
+            let stages = keys.map { StripRenderStage(key: $0, windows: [StripRenderWindow(id: 1, pid: -1, frameAX: screen)]) }
+            let update = previous.presentation.update(to: stages, in: panel, dropInKey: nil, origins: previous.motionOrigins(at: now),
+                                                      physics: .balanced)
+            var drawing = StripDrawing(update, in: panel, style: style, scale: 2, previous: previous, now: now, icons: AppIconCache(),
+                                       snapshots: WindowSnapshots())
+            drawing.drawCards()
+            let end = drawing.startAnimations(at: now)
+            return (drawing.drawn, end)
+        }
+        let first = show(["B", "C"], after: DrawnStrip(), at: 0)
+        #expect(first.end == nil)
+        let second = show(["C"], after: first.drawn, at: 1)
+        let remaining = try #require(second.drawn.motion.remainingShift(at: 1))
+        #expect(second.drawn.motion.cards.allSatisfy { !$0.offsetY.moves && !$0.projection.moves })
+        #expect(second.end == 1 + remaining)
+    }
+}
+
 private func draw(_ stages: [StripRenderStage], in panel: StripPanelGeometry, snapshotsEnabled: Bool, badges: [String: String] = [:],
                   icons: [ProcessID: AppIcon] = [:], snapshots: WindowSnapshots = WindowSnapshots()) -> DrawnStrip {
     let update = StripPresentation.empty.update(to: stages, in: panel, dropInKey: nil, origins: nil, physics: .balanced)
