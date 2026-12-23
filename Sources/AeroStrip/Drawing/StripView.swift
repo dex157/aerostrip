@@ -48,6 +48,8 @@ final class StripView {
                                                origins: style.movesCards ? drawn.motionOrigins(at: now) : nil, physics: physics)
         if drawn.isComplete, drawn.style == style, drawn.scale == panel.backingScaleFactor, drawn.layout == update.layout,
            update.shiftPlan == nil {
+            // macOS can move the panel by itself when a display wakes up or changes.
+            panel.setFrame(geometry.frameAppKit, display: false)
             if style.snapshotsEnabled { refreshThumbnails(from: snapshots) }
             return
         }

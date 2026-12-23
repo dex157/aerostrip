@@ -45,7 +45,10 @@ final class AeroStripController {
         startSnapshotTimer()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.refresh() }
+        ) { [weak self] _ in self?.screensChanged() }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.screensChanged() }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -77,6 +80,17 @@ final class AeroStripController {
             case let .refresh(delay): later(delay) { $0.refresh() }
             case let .checkPrediction(prediction, delay): later(delay) { $0.check(prediction) }
             }
+        }
+    }
+
+    /// Puts the strip in its place at once: right after a wake `aerospace` can be slow or not answer at all.
+    /// macOS can move windows a little after it reports the change, so check once more.
+    private func screensChanged() {
+        render()
+        refresh()
+        later(1) {
+            $0.render()
+            $0.refresh()
         }
     }
 
