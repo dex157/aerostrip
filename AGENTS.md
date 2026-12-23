@@ -66,7 +66,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   visible, and never in a macOS full-screen Space.
 - "Full screen" means the native macOS one (`macos_native_fullscreen`). `aerospace fullscreen` is an ordinary layout.
 - The app must work without any permission. Screen Recording is requested only when snapshots are enabled;
-  Accessibility is used only for Dock badges.
+  Accessibility is used only for Dock badges. Without it `DockBadgeMonitor` reads nothing and says nothing, and a new
+  ad-hoc build loses it: check the permission before you look for a bug in the badges. See "Permissions" in `README.md`.
 - Use public macOS APIs only.
 - The bundle identifier `io.github.dex157.aerostrip` must not change: granted permissions are tied to it.
 

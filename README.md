@@ -72,10 +72,30 @@ AeroStrip works without any permission. Two features need one:
 - **Screen Recording**, for window previews. macOS asks for it when you set `snapshots.enabled = true`. Restart
   AeroStrip after you allow it. macOS shows its recording indicator while previews update. Previews stay in memory and
   never leave your Mac.
-- **Accessibility**, for Dock badges on app icons. Add AeroStrip yourself in System Settings → Privacy & Security →
-  Accessibility.
+- **Accessibility**, for Dock badges on app icons. macOS does not ask for it: add AeroStrip yourself in System Settings →
+  Privacy & Security. The name of the section depends on the version of macOS:
 
-A copy you build yourself has no permanent signature, so macOS may ask for permissions again after each build.
+  | macOS | Section |
+  |---|---|
+  | 14 to 26 | Accessibility |
+  | 27.0 to 27.2 | Device Control and Data Access |
+  | 27.3 or later | System & App Protection Override |
+
+  Click **+**, choose `/Applications/AeroStrip.app` and turn it on. On macOS 27.3 the switch is called *Control Your Entire
+  Mac and All Apps*. AeroStrip uses this access only to read the badges in the Dock. The section still called
+  Accessibility on macOS 27.3 is for screen readers and similar tools, and AeroStrip does not appear there.
+
+### No badges on the icons
+
+AeroStrip does not report a missing permission: it only shows no badges at all. A copy you build yourself has no permanent
+signature, so a permission given to one build does not apply to the next, even if AeroStrip is still in the list. After
+you install a new build, clear the old permission and add AeroStrip again as described above:
+
+```bash
+tccutil reset Accessibility io.github.dex157.aerostrip
+```
+
+Window previews can stop for the same reason. For them, reset `ScreenCapture` instead of `Accessibility`.
 
 ## Development
 
