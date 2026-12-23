@@ -34,7 +34,8 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `Config`: the settings, the TOML parser, the file and its watcher.
   - `Desktop`: screens, the window list, full-screen detection and Dock badges.
   - `Capture`: ScreenCaptureKit snapshots and their cache.
-  - `Drawing`: `StripView` owns the panel. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one.
+  - `Drawing`: `StripView` owns the panel. `DrawnStrip.redraw` decides whether what is asked for is drawn now, waits for the
+    cards to come to rest or is there already. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one.
 - `Tests`: Swift Testing (`@Test`, `#expect`), one target per module.
 - `packaging`, `scripts`, `.github/workflows`: app bundle, cask template, CI and releases. See `docs/releasing.md`.
 

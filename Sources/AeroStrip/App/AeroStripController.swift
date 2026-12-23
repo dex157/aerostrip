@@ -18,7 +18,6 @@ final class AeroStripController {
     private var view: StripView?
 
     private var refreshPhase = Refresh.idle
-    private var renderScheduled = false
     private var periodicCaptureDue = false
 
     private var subscription: AeroSubscription?
@@ -182,7 +181,9 @@ final class AeroStripController {
     private func rebuildStrip() {
         // Remove the old panel before the new one appears.
         view = nil
-        if !state.fullScreen { view = StripView(icons: icons) { Aero.focus(workspace: $0) } }
+        if !state.fullScreen {
+            view = StripView(icons: icons, onSettled: { [weak self] in self?.refresh() }, onClick: { Aero.focus(workspace: $0) })
+        }
         badgeMonitor = state.fullScreen ? nil : badgeMonitor ?? DockBadgeMonitor { [weak self] badges in
             guard let self, self.badges != badges else { return }
             self.badges = badges
@@ -190,8 +191,6 @@ final class AeroStripController {
         }
     }
 
-    /// Redraws the strip. While the strip is still shifting, a redraw that would not change the order waits for
-    /// the shift to end, so snapshot updates never cut the drop short.
     private func render(dropIn: String? = nil, periodic: Bool = false) {
         guard let view, let display = Desktop.primaryDisplay() else { return }
         let panel = StripPanelGeometry(visibleAX: display.visibleFrameAX, coordinates: display.coordinates, edge: config.edge,
@@ -199,23 +198,10 @@ final class AeroStripController {
         let stages = state.stages(in: panel.stripAreaAX, capacity: panel.capacity)
         let style = StripStyle(snapshotsEnabled: config.snapshotsEnabled, animations: config.animations,
                                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, badges: badges)
-        if dropIn == nil, let remaining = view.remainingShift, view.shows(stages.map(\.key), in: style) {
-            scheduleRender(after: remaining)
-        } else {
-            view.present(stages, in: panel, style: style, dropInKey: dropIn, physics: config.physics, snapshots: capture.snapshots)
-        }
+        view.present(stages, in: panel, style: style, dropInKey: dropIn, physics: config.physics, snapshots: capture.snapshots)
         guard config.snapshotsEnabled else { return }
         capture.update(stages, periodic: periodic) { [weak self] id, snapshots in
             self?.view?.refreshThumbnails(from: snapshots, for: id)
-        }
-    }
-
-    private func scheduleRender(after delay: TimeInterval) {
-        guard !renderScheduled else { return }
-        renderScheduled = true
-        later(delay + 0.05) {
-            $0.renderScheduled = false
-            $0.refresh()
         }
     }
 }

@@ -6,13 +6,17 @@ final class StripView {
     private let panel: NSPanel
     private let icons: AppIconCache
     private let band = ClickBand()
+    private let onSettled: () -> Void
     private let onClick: (String) -> Void
     private var drawn = DrawnStrip()
+    private var settling: Timer?
     private var press: StripPress?
 
-    /// `onClick` receives the key of the clicked card.
-    init(icons: AppIconCache, onClick: @escaping (String) -> Void) {
+    /// `onSettled` is called when the cards come to rest after a `present` that had to wait for it. What that one
+    /// brought can be out of date by then, so present the strip anew. `onClick` receives the key of the clicked card.
+    init(icons: AppIconCache, onSettled: @escaping () -> Void, onClick: @escaping (String) -> Void) {
         self.icons = icons
+        self.onSettled = onSettled
         self.onClick = onClick
         let mouse = StripMouseView()
         mouse.wantsLayer = true
@@ -24,39 +28,39 @@ final class StripView {
         panel.orderFrontRegardless()
     }
 
-    deinit { panel.orderOut(nil) }
+    deinit {
+        settling?.invalidate()
+        panel.orderOut(nil)
+    }
 
     // MARK: Drawing
 
-    /// Time left until the cards come to rest, or nil when they are.
-    var remainingShift: TimeInterval? {
-        drawn.shift.map { $0.start + $0.plan.duration - CACurrentMediaTime() }.flatMap { $0 > 0 ? $0 : nil }
-    }
-
-    /// Whether the strip already has these cards, with the same kind of content.
-    func shows(_ keys: [String], in style: StripStyle) -> Bool {
-        drawn.isComplete && drawn.style?.snapshotsEnabled == style.snapshotsEnabled && drawn.style?.badges == style.badges
-            && drawn.layout.slots.map(\.key) == keys
-    }
-
-    /// Draws the cards. A changed order moves them to their new places, and `dropInKey` drops in from above.
+    /// Shows the cards. A changed order moves them to their new places, and `dropInKey` drops in from above.
+    /// Changes that would cut a motion short are not drawn: `onSettled` asks for them again when it ends.
     func present(_ stages: [StripRenderStage], in geometry: StripPanelGeometry, style: StripStyle, dropInKey: String?,
                  physics: MotionPhysics, snapshots: WindowSnapshots) {
-        guard let root = panel.contentView?.layer else { return }
+        // macOS can move the panel by itself when a display wakes up or changes.
+        panel.setFrame(geometry.frameAppKit, display: false)
         let now = CACurrentMediaTime()
         let update = drawn.presentation.update(to: stages, in: geometry, dropInKey: dropInKey,
                                                origins: style.movesCards ? drawn.motionOrigins(at: now) : nil, physics: physics)
-        if drawn.isComplete, drawn.style == style, drawn.scale == panel.backingScaleFactor, drawn.layout == update.layout,
-           update.shiftPlan == nil {
-            // macOS can move the panel by itself when a display wakes up or changes.
-            panel.setFrame(geometry.frameAppKit, display: false)
-            if style.snapshotsEnabled { refreshThumbnails(from: snapshots) }
-            return
+        switch drawn.redraw(as: update.layout, style: style, scale: panel.backingScaleFactor, at: now) {
+        case .draw: draw(update, in: geometry, style: style, snapshots: snapshots, at: now)
+        case let .wait(remaining): settle(after: remaining)
+        case .keep: refreshThumbnails(from: snapshots)
         }
-        // Read the displayed poses before anything moves.
-        let displayed = drawn.displayedSlots(at: now)
-        panel.setFrame(geometry.frameAppKit, display: false)
+    }
 
+    private func settle(after remaining: TimeInterval) {
+        settling?.invalidate()
+        // A little later than the motion ends, so that the next `present` finds the cards at rest.
+        settling = Timer.scheduledTimer(withTimeInterval: remaining + 0.05, repeats: false) { [weak self] _ in self?.onSettled() }
+    }
+
+    private func draw(_ update: StripUpdate, in geometry: StripPanelGeometry, style: StripStyle, snapshots: WindowSnapshots,
+                      at now: CFTimeInterval) {
+        guard let root = panel.contentView?.layer else { return }
+        let displayed = drawn.displayedSlots(at: now)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var drawing = StripDrawing(update, in: geometry, style: style, scale: panel.backingScaleFactor, previous: drawn,
