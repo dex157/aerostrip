@@ -21,7 +21,7 @@ struct AeroStripConfig: Equatable {
     var animations = true
     var speed = 0.5
     var damping = 0.5
-    var badgesEnabled = true
+    var badgesEnabled = false
     var snapshotsEnabled = false
     var snapshotInterval: TimeInterval = 3
 

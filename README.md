@@ -8,7 +8,7 @@ A strip of workspace cards for [AeroSpace](https://github.com/nikitabobko/AeroSp
 
 - One card for every non-empty workspace except the current one, most recent first.
 - Click a card to switch to its workspace.
-- Cards show app icons with Dock badges or, if you turn it on, live window previews.
+- Cards show app icons and, if you turn them on, Dock badges and live window previews.
 - The strip hides in macOS full screen.
 
 ## Requirements
@@ -62,7 +62,7 @@ soon as you save the file.
 | `strip.shrink` | `"down"` | Direction in which cards get smaller: `"down"`, `"up"` or `"off"` |
 | `physics.enabled` | `true` | Animations |
 | `physics.speed`, `physics.damping` | `0.5`, `0.5` | Animation speed and bounce, 0 to 1 |
-| `badges.enabled` | `true` | Dock badges on app icons |
+| `badges.enabled` | `false` | Dock badges on app icons |
 | `snapshots.enabled` | `false` | Live window previews |
 | `snapshots.interval` | `3` | Seconds between preview updates; 0 updates a card only when it enters the strip |
 
@@ -73,9 +73,9 @@ AeroStrip works without any permission. Two features need one:
 - **Screen Recording**, for window previews. macOS asks for it when you set `snapshots.enabled = true`. Restart
   AeroStrip after you allow it. macOS shows its recording indicator while previews update. Previews stay in memory and
   never leave your Mac.
-- **Accessibility**, for Dock badges on app icons. macOS asks for it at every launch until you give it. If you do not need
-  the badges, set `badges.enabled = false`. You give it in System Settings → Privacy & Security. The name of the section
-  depends on the version of macOS:
+- **Accessibility**, for Dock badges on app icons. macOS asks for it when you set `badges.enabled = true`, and again
+  at every launch until you give it in System Settings → Privacy & Security. The name of the section depends on the
+  version of macOS:
 
   | macOS | Section |
   |---|---|
@@ -89,8 +89,9 @@ AeroStrip works without any permission. Two features need one:
 
 ### No badges on the icons
 
-Without the permission there are no badges at all. A copy you build yourself has no permanent signature, so a permission given to one build does not apply to the next, even if AeroStrip is still in the list. After
-you install a new build, clear the old permission and add AeroStrip again as described above:
+Check that `badges.enabled` is `true`. Without the permission there are no badges at all. A copy you build yourself has
+no permanent signature, so a permission given to one build does not apply to the next, even if AeroStrip is still in the
+list. After you install a new build, clear the old permission and add AeroStrip again as described above:
 
 ```bash
 tccutil reset Accessibility io.github.dex157.aerostrip

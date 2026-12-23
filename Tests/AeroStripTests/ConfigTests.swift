@@ -31,14 +31,15 @@ struct ConfigTests {
         let (config, warnings) = AeroStripConfig.parse(ConfigOption.defaultFile)
         #expect(config == AeroStripConfig())
         #expect(warnings.isEmpty)
-        #expect(!config.snapshotsEnabled)
+        // Both need a permission.
+        #expect(!config.badgesEnabled && !config.snapshotsEnabled)
     }
 
     /// The defaults of two options could be swapped, or two keys could set the same property.
     @Test func everyOptionSetsItsOwnValue() {
         let others = ["strip.edge": "\"left\"", "strip.align": "\"top\"", "strip.margin-x": "1", "strip.margin-y": "2", "strip.size": "33",
                       "strip.spacing": "4", "strip.perspective": "0.25", "strip.shrink": "\"off\"", "physics.enabled": "false",
-                      "physics.speed": "0.75", "physics.damping": "0.125", "badges.enabled": "false", "snapshots.enabled": "true",
+                      "physics.speed": "0.75", "physics.damping": "0.125", "badges.enabled": "true", "snapshots.enabled": "true",
                       "snapshots.interval": "7"]
         for option in ConfigOption.all {
             let (config, warnings) = AeroStripConfig.parse("\(option.key) = \(others[option.key] ?? "?")")
