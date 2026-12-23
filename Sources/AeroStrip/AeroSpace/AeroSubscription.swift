@@ -3,7 +3,7 @@ import Foundation
 /// Keeps `aerospace subscribe` running and delivers its JSON lines on the main queue.
 final class AeroSubscription {
     private var process: Process?
-    private var buffer = Data()
+    private var lines = LineBuffer()
     private let onEvent: (AeroEvent) -> Void
 
     init(onEvent: @escaping (AeroEvent) -> Void) {
@@ -17,6 +17,8 @@ final class AeroSubscription {
     }
 
     private func start() {
+        // A line cut off when the last process ended must not run into the first one of the next.
+        lines = LineBuffer()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: Aero.executable)
         process.arguments = ["subscribe"] + AeroEvent.Name.allCases.map(\.rawValue)
@@ -25,6 +27,8 @@ final class AeroSubscription {
         process.standardError = FileHandle.nullDevice
         out.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let chunk = handle.availableData
+            // At the end of the stream the handler would be called over and over.
+            guard !chunk.isEmpty else { handle.readabilityHandler = nil; return }
             DispatchQueue.main.async { self?.consume(chunk) }
         }
         process.terminationHandler = { [weak self] _ in
@@ -38,10 +42,7 @@ final class AeroSubscription {
     }
 
     private func consume(_ chunk: Data) {
-        buffer.append(chunk)
-        while let newline = buffer.firstIndex(of: 0x0A) {
-            let line = buffer[buffer.startIndex..<newline]
-            buffer.removeSubrange(buffer.startIndex...newline)
+        for line in lines.append(chunk) {
             if let event = try? JSONDecoder().decode(AeroEvent.self, from: line) { onEvent(event) }
         }
     }

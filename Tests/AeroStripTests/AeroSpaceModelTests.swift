@@ -15,6 +15,12 @@ struct AeroSpaceModelTests {
         #expect(throws: DecodingError.self) { try event(#"{"_event":"mode-changed"}"#) }
     }
 
+    @Test func linesAreCutWhereverTheChunksEnd() {
+        var buffer = LineBuffer()
+        let chunks = ["{1", "}\n{2}\n{", "3}", "\n", "{4"].map { buffer.append(Data($0.utf8)).map { String(decoding: $0, as: UTF8.self) } }
+        #expect(chunks == [[], ["{1}", "{2}"], [], ["{3}"], []])
+    }
+
     /// The names are also in the cache on disk.
     @Test(arguments: ["h_tiles", "v_tiles", "h_accordion", "v_accordion", "macos_native_fullscreen", "floating"])
     func layoutsKeepTheirAeroSpaceNames(name: String) throws {

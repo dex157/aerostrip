@@ -137,8 +137,10 @@ struct StripState {
             let refreshes = refresh() + [.refresh(after: 0.3)]
             let expected = prediction.map { $0.to == to && $0.from == from && now < $0.deadline } ?? false
             prediction = nil
+            // A new subscription starts with a change from the workspace to itself. Switches may have been missed before it.
+            let left = from == to ? current : from ?? current
             // An expected switch is on screen since the key was pressed.
-            return expected ? refreshes : switchWorkspace(from: from ?? current ?? "", to: to) + refreshes
+            return expected ? refreshes : switchWorkspace(from: left ?? "", to: to) + refreshes
         case .windowDetected:
             return refresh()
         }

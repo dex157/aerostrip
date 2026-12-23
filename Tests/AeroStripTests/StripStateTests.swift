@@ -48,6 +48,17 @@ struct StripStateTests {
         #expect(cards(state) == ["A", "B", "0"])
     }
 
+    /// AeroSpace restarted, and the user switched before AeroStrip was subscribed again.
+    @Test func aNewSubscriptionReportsASwitchThatWasMissed() {
+        var state = makeState()
+        let missed = state.handle(.focusedWorkspaceChanged(from: "C", to: "C"), now: now)
+        #expect(missed == [.render(dropIn: "A"), .readWindows, .refresh(after: 0.3)])
+        #expect(state.current == "C" && cards(state) == ["A", "B"])
+        let same = state.handle(.focusedWorkspaceChanged(from: "C", to: "C"), now: now)
+        #expect(!same.contains { if case .render = $0 { true } else { false } })
+        #expect(cards(state) == ["A", "B"])
+    }
+
     @Test func leavingAnEmptyWorkspaceDropsNoCard() throws {
         var state = makeState(["B", "C"])
         let effects = state.handle(.focusedWorkspaceChanged(from: "A", to: "B"), now: now)
