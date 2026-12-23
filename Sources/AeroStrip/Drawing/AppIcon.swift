@@ -14,7 +14,12 @@ struct AppIcon {
 
 /// Rendering an icon takes a while, so each process's icon is rendered once per scale and style.
 final class AppIconCache {
-    private var icons: [ProcessID: AppIcon] = [:]
+    private var icons: [ProcessID: AppIcon]
+
+    /// Starts with icons that are rendered already.
+    init(_ icons: [ProcessID: AppIcon] = [:]) {
+        self.icons = icons
+    }
 
     /// `framed` separates the mark from the background, to spread the background over the whole window. Returns the
     /// cached icon when a new one cannot be drawn: AppKit restores its resources only some time after sleep.
