@@ -4,12 +4,37 @@
 
 A strip of workspace cards for [AeroSpace](https://github.com/nikitabobko/AeroSpace), in the spirit of Stage Manager.
 
-<!-- Demo: add docs/demo.gif, then replace this comment with ![AeroStrip demo](docs/demo.gif) -->
+<p align="center"><img src="docs/demo/demo.gif" width="800" alt="Clicks on the cards switch workspaces, and the card of the workspace just left drops into the strip"></p>
 
-- One card for every non-empty workspace except the current one, most recent first.
+AeroSpace hides the workspaces you are not in. AeroStrip keeps them in sight at the edge of the screen:
+
+- One card for every non-empty workspace except the current one, most recent first. The letter on a card is the name of
+  its workspace, and its windows are arranged as they are on the screen.
 - Click a card to switch to its workspace.
-- Cards show app icons and, if you turn them on, Dock badges and live window previews.
+- Cards show app icons, live window previews or blank windows.
+- Dock badges on the icons, if you turn them on, show where something new has arrived.
 - The strip hides in macOS full screen.
+
+### Cards
+
+`strip.cards` sets what the cards show. The badges are the same on all of them.
+
+<p align="center"><img src="docs/demo/cards.png" width="700" alt="The same four workspaces as icon cards, snapshot cards and blank cards, with badges on Mail, Messages and Reminders"></p>
+
+- `"icons"`: every window has the color of its app, with the icon in the middle.
+- `"snapshots"`: live previews of the windows, with the icons of up to four apps in the corner. Needs a
+  [permission](#permissions).
+- `"blanks"`: gray windows instead of the previews, with the same icons in the corner. Needs no permission.
+
+### Animations
+
+When you switch, the card of the workspace you left drops into the strip, and the other cards make room for it. The
+motion is a spring: `physics.speed` makes it faster, and `physics.damping` changes how much it bounces. If you switch again
+before the cards settle, they go on from where they are. With `physics.enabled = false` the cards change places at once.
+
+<p align="center"><img src="docs/demo/damping.gif" width="700" alt="A card drops into three strips with damping 0, 0.5 and 1: the lower the damping, the more the cards bounce"></p>
+
+AeroStrip follows the Reduce Motion setting of macOS.
 
 ## Requirements
 
@@ -65,6 +90,34 @@ soon as you save the file.
 | `physics.speed`, `physics.damping` | `0.5`, `0.5` | Animation speed and bounce, 0 to 1 |
 | `badges.enabled` | `false` | Dock badges on app icons |
 | `snapshots.interval` | `3` | Seconds between preview updates; 0 updates a card only when it enters the strip |
+
+### Edge
+
+`strip.edge` puts the strip on the left or on the right. Leave room for it on the same side in `aerospace.toml`, with
+`outer.left` or `outer.right`.
+
+<p align="center"><img src="docs/demo/edge.png" width="800" alt="The strip on the left edge and on the right edge of the screen"></p>
+
+### Alignment
+
+`strip.align` sets where the column of cards sits. With `"center"` and `"bottom"` a new card drops in from above. With
+`"top"` the column is pinned to the top of the screen, and a new card rises into it from below.
+
+<p align="center"><img src="docs/demo/align.gif" width="700" alt="Three strips aligned to the center, the top and the bottom while workspaces change"></p>
+
+### Perspective
+
+`strip.perspective` turns the cards toward the center of the screen. The full turn, `1`, takes the least room. At `0` the
+cards face you and are about twice as wide, so leave a larger gap for them in `aerospace.toml`.
+
+<p align="center"><img src="docs/demo/perspective.png" width="700" alt="Snapshot cards with perspective 0, 0.5 and 1"></p>
+
+### Shrink
+
+`strip.shrink` makes the cards smaller toward the bottom of the screen or toward the top. With `"off"` they are all the same
+size, and fewer of them fit.
+
+<p align="center"><img src="docs/demo/shrink.png" width="700" alt="Cards that get smaller toward the bottom, toward the top, and cards of one size"></p>
 
 ## Permissions
 

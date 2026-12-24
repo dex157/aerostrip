@@ -12,6 +12,7 @@ swift test --filter ConfigTests # one suite
 swift format lint -r Sources Tests Package.swift scripts
 scripts/build-app.sh            # universal dist/AeroStrip.app with an ad-hoc signature
 swift scripts/make-icon.swift   # render packaging/icon.svg to AppIcon.icns and docs/icon.png
+scripts/make-demo.sh            # render the pictures of README.md to docs/demo
 ```
 
 Run `swift test` before you call a change done. No third-party dependencies: keep it that way unless asked.
@@ -76,7 +77,7 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 ## Changing the config
 
 A new option needs a property with its default in `AeroStripConfig`, an entry in `ConfigOption.all`, and a row in
-`README.md`. The parser, the warnings and the default file follow from the entry; a test checks the row.
+`README.md`. If it changes how the strip looks, render the pictures again. The parser, the warnings and the default file follow from the entry; a test checks the row.
 
 ## Code style
 
