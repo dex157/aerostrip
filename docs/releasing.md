@@ -16,7 +16,7 @@ AeroStrip is signed the way AeroSpace is: with a self-signed certificate and wit
 Developer Program membership. macOS ties the permissions of the app to the certificate, and they survive an update.
 
 ```bash
-scripts/make-certificate.sh ~/.aerostrip-signing/certificate.p12
+scripts/make-certificate.sh signing/certificate.p12
 ```
 
 This adds `aerostrip-codesign-certificate` to your login keychain, where `scripts/build-app.sh` finds it, and writes the
@@ -26,7 +26,8 @@ This adds `aerostrip-codesign-certificate` to your login keychain, where `script
 security find-generic-password -s aerostrip-codesign-certificate -w
 ```
 
-Keep a copy of the file and its password in a safe place outside the repository. With a new certificate every user has to
+Git ignores `signing`, and `git clean -x` deletes it, so keep a copy of the file and its password in another safe place. With a
+new certificate every user has to
 give the permissions again. With a stolen one somebody else's app can use the permissions given to AeroStrip.
 
 macOS does not open such an app after a browser has downloaded it. The cask removes the quarantine mark that causes this.
@@ -57,7 +58,7 @@ Add these as secrets of the environment, not of the repository:
 | `TAP_DEPLOY_KEY` | Private deploy key from step 2 |
 
 ```bash
-base64 -i ~/.aerostrip-signing/certificate.p12 | gh secret set CODESIGN_P12 --repo dex157/aerostrip --env release
+base64 -i signing/certificate.p12 | gh secret set CODESIGN_P12 --repo dex157/aerostrip --env release
 security find-generic-password -s aerostrip-codesign-certificate -w | tr -d '\n' |
     gh secret set CODESIGN_P12_PASSWORD --repo dex157/aerostrip --env release
 ```

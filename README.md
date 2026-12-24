@@ -150,7 +150,7 @@ no permanent signature, so a permission given to one build does not apply to the
 list. To keep the permissions from now on, create a certificate once, and `scripts/build-app.sh` will sign with it:
 
 ```bash
-scripts/make-certificate.sh ~/.aerostrip-signing/certificate.p12
+scripts/make-certificate.sh signing/certificate.p12
 ```
 
 After you install a build with another signature, clear the old permission and add AeroStrip again as described above:
