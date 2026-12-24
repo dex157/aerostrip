@@ -43,7 +43,27 @@ AeroStrip follows the Reduce Motion setting of macOS.
 
 ## Install
 
-There is no packaged release yet. To build from source you need Xcode 16 or later:
+With [Homebrew](https://brew.sh):
+
+```bash
+brew tap dex157/tap
+brew trust --cask dex157/tap/aerostrip
+brew install --cask aerostrip
+open -a AeroStrip
+```
+
+Homebrew asks you to trust a cask that is not from its own collection. An older version without `brew trust` does not need
+that line.
+
+You can also download the zip from the [Releases](https://github.com/dex157/aerostrip/releases) page and move the app to
+`/Applications`. The app is not notarized by Apple, so macOS does not open it until you remove the quarantine mark. The cask
+does this for you:
+
+```bash
+xattr -d com.apple.quarantine /Applications/AeroStrip.app
+```
+
+To build from source you need Xcode 16 or later:
 
 ```bash
 git clone https://github.com/dex157/aerostrip.git

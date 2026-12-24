@@ -63,17 +63,6 @@ security find-generic-password -s aerostrip-codesign-certificate -w | tr -d '\n'
     gh secret set CODESIGN_P12_PASSWORD --repo dex157/aerostrip --env release
 ```
 
-## With the first release
-
-Replace the "Install" section of `README.md` with:
-
-```bash
-brew install --cask dex157/tap/aerostrip
-```
-
-and a link to the Releases page. Say there that a zip from that page needs
-`xattr -d com.apple.quarantine /Applications/AeroStrip.app`. Keep the source build as an alternative.
-
 ## If a release fails
 
 If it failed before "Publish the GitHub release", fix the cause and re-run the job, or delete the tag and push it
