@@ -18,19 +18,19 @@ struct AeroStripConfig: Equatable {
     /// Fraction from 0 (flat) to 1 (full turn).
     var perspective: CGFloat = 1
     var shrink = StripShrink.down
+    var cards = CardKind.icons
     var animations = true
     var speed = 0.5
     var damping = 0.5
     var badgesEnabled = false
-    var snapshotsEnabled = false
     var snapshotInterval: TimeInterval = 3
 
-    var capturesPeriodically: Bool { snapshotsEnabled && snapshotInterval > 0 }
+    var capturesPeriodically: Bool { cards == .snapshots && snapshotInterval > 0 }
 
     /// Card size, spacing, projection and alignment for the strip geometry.
     var metrics: StripMetrics {
         StripMetrics(cardHeight: size, spacing: spacing, perspective: perspective, alignment: align, shrink: shrink,
-                     minimumWindowSide: snapshotsEnabled ? 0 : 40)
+                     minimumWindowSide: cards == .icons ? 40 : 0)
     }
 
     /// 0 is half the default, 0.5 is the default, 1 is double, on a log scale.

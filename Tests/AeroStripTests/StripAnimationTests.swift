@@ -140,7 +140,7 @@ private final class OffscreenStrip {
         }
         let update = drawn.presentation.update(
             to: stages, in: panel, dropInKey: dropInKey, origins: drawn.motionOrigins(at: now), physics: .balanced)
-        let style = StripStyle(snapshotsEnabled: true, animations: true, reduceMotion: false, badges: [:])
+        let style = StripStyle(cards: .snapshots, animations: true, reduceMotion: false, badges: [:])
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var drawing = StripDrawing(

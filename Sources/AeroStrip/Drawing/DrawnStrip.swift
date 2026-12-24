@@ -3,7 +3,7 @@ import StripCore
 
 /// What the strip shows besides its cards' geometry. A change redraws the strip.
 struct StripStyle: Equatable {
-    let snapshotsEnabled: Bool
+    let cards: CardKind
     /// Whether the user's settings allow animations.
     let animations: Bool
     /// The system setting: cards then move at once, and only fades remain.

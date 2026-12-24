@@ -39,6 +39,11 @@ struct ConfigOption {
             Cards shrink along the strip: "down" toward the bottom of the screen, "up" toward the top, "off" keeps them all
             the same size.
             """),
+        choice("strip.cards", \.cards, """
+            What the cards show. "icons" fills each window with the color of its app and puts the icon in the middle.
+            "snapshots" shows live window previews; macOS then asks for the Screen Recording permission and shows its
+            recording indicator during captures. "blanks" shows gray windows instead of the previews and needs no permission.
+            """),
         flag("physics.enabled", \.animations, """
             Spring physics of the strip: the card drop and the cards shifting.
             true animates the strip; false moves cards into place instantly.
@@ -54,12 +59,8 @@ struct ConfigOption {
             Set to true to show Dock badges on the app icons. AeroStrip then asks for the Accessibility permission until you
             give it. See "Permissions" in the README.
             """),
-        flag("snapshots.enabled", \.snapshotsEnabled, """
-            Set to true to show live window previews. macOS then asks for the Screen Recording permission and shows
-            its recording indicator during captures. false shows window outlines with app icons.
-            """),
         number("snapshots.interval", \.snapshotInterval, "0 or a number from 0.5",
-               "Refresh visible cards every N seconds. Set to 0 for capture on entry only.") { $0 == 0 || $0 >= 0.5 ? $0 : nil },
+               "With cards = \"snapshots\", refresh visible cards every N seconds. Set to 0 for capture on entry only.") { $0 == 0 || $0 >= 0.5 ? $0 : nil },
     ]
 
     /// The file with every option at its default.

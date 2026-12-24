@@ -35,9 +35,11 @@ struct StripDrawing {
          now: CFTimeInterval, icons: AppIconCache, snapshots: WindowSnapshots) {
         let imageScale = scale * panel.imageScale
         let images = update.layout.slots.map { slot in
-            let content = style.snapshotsEnabled
-                ? CardContent.snapshots(slot, from: snapshots, badges: style.badges, scale: imageScale, cache: icons)
-                : CardContent.icons(slot, badges: style.badges, scale: imageScale, cache: icons)
+            let content = switch style.cards {
+            case .icons: CardContent.icons(slot, badges: style.badges, scale: imageScale, cache: icons)
+            case .snapshots: CardContent.thumbnails(slot, from: snapshots, badges: style.badges, scale: imageScale, cache: icons)
+            case .blanks: CardContent.thumbnails(slot, from: nil, badges: style.badges, scale: imageScale, cache: icons)
+            }
             let letter = slot.key.isEmpty ? nil : BadgeImage.letter(slot.key, scale: imageScale, maxWidth: panel.maximumLetterWidth)
             return (content: content, letter: letter)
         }

@@ -4,7 +4,7 @@ import Testing
 @testable import AeroStrip
 
 struct StripDrawingTests {
-    /// Outer sides of the drawn letters are on one line, with and without snapshots, whatever the glyph.
+    /// Outer sides of the drawn letters are on one line, whatever the kind of card and the glyph.
     @Test(arguments: [StripEdge.left, .right], [CGFloat(0), 20])
     func drawnLettersShareOneVerticalLine(edge: StripEdge, marginX: CGFloat) throws {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
@@ -13,8 +13,8 @@ struct StripDrawingTests {
         let keys = ["W", "I", "10", "mail"]
         let stages = keys.map { StripRenderStage(key: $0, windows: [StripRenderWindow(id: 1, pid: -1, frameAX: screen)]) }
         var lines: [CGFloat] = []
-        for snapshotsEnabled in [true, false] {
-            let drawn = draw(stages, in: panel, snapshotsEnabled: snapshotsEnabled)
+        for cards in CardKind.allCases {
+            let drawn = draw(stages, in: panel, cards: cards)
             for key in keys {
                 let slot = try #require(drawn.slots[key]), letter = try #require(slot.letter)
                 let badge = try #require(BadgeImage.letter(key, scale: 2 * panel.imageScale, maxWidth: 1000))
@@ -34,8 +34,8 @@ struct StripDrawingTests {
                                        edge: edge, metrics: StripMetrics(), marginX: marginX)
         let keys = ["A", "B", "a workspace with a name wider than the strip"]
         let stages = keys.map { StripRenderStage(key: $0, windows: [StripRenderWindow(id: 1, pid: -1, frameAX: screen)]) }
-        for snapshotsEnabled in [true, false] {
-            let drawn = draw(stages, in: panel, snapshotsEnabled: snapshotsEnabled)
+        for cards in CardKind.allCases {
+            let drawn = draw(stages, in: panel, cards: cards)
             for key in keys {
                 let slot = try #require(drawn.slots[key]), letter = try #require(slot.letter)
                 let frame = letter.convert(letter.bounds, to: slot.preview).offsetBy(dx: panel.frameAppKit.minX, dy: 0)
@@ -52,7 +52,7 @@ struct StripMotionEndTests {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let panel = StripPanelGeometry(visibleAX: screen, coordinates: ScreenCoordinateSpace(primaryHeight: screen.height), edge: .right,
                                        metrics: StripMetrics(cardHeight: 120, perspective: 0, alignment: .bottom, shrink: .off))
-        let style = StripStyle(snapshotsEnabled: false, animations: true, reduceMotion: false, badges: [:])
+        let style = StripStyle(cards: .icons, animations: true, reduceMotion: false, badges: [:])
         func show(_ keys: [String], after previous: DrawnStrip, at now: TimeInterval) -> (drawn: DrawnStrip, end: TimeInterval?) {
             let stages = keys.map { StripRenderStage(key: $0, windows: [StripRenderWindow(id: 1, pid: -1, frameAX: screen)]) }
             let update = previous.presentation.update(to: stages, in: panel, dropInKey: nil, origins: previous.motionOrigins(at: now),
@@ -72,10 +72,10 @@ struct StripMotionEndTests {
     }
 }
 
-private func draw(_ stages: [StripRenderStage], in panel: StripPanelGeometry, snapshotsEnabled: Bool, badges: [String: String] = [:],
+private func draw(_ stages: [StripRenderStage], in panel: StripPanelGeometry, cards: CardKind, badges: [String: String] = [:],
                   icons: [ProcessID: AppIcon] = [:], snapshots: WindowSnapshots = WindowSnapshots()) -> DrawnStrip {
     let update = StripPresentation.empty.update(to: stages, in: panel, dropInKey: nil, origins: nil, physics: .balanced)
-    let style = StripStyle(snapshotsEnabled: snapshotsEnabled, animations: false, reduceMotion: false, badges: badges)
+    let style = StripStyle(cards: cards, animations: false, reduceMotion: false, badges: badges)
     var drawing = StripDrawing(update, in: panel, style: style, scale: 2, previous: DrawnStrip(), now: 0,
                                icons: AppIconCache(icons), snapshots: snapshots)
     drawing.drawCards()
@@ -116,12 +116,13 @@ struct CardContentTests {
 
     private func images(_ layers: [CALayer]) -> [CGImage] { layers.map { $0.contents as! CGImage } }
 
-    @Test func snapshotCardShowsUpToFourAppsWithTheirBadges() throws {
+    @Test(arguments: [CardKind.snapshots, .blanks])
+    func cardWithThumbnailsShowsUpToFourAppsWithTheirBadges(cards: CardKind) throws {
         let icons = try Dictionary(uniqueKeysWithValues: (1...5).map { pid in
             (ProcessID(pid), try icon("/\(pid).app", framed: false))
         })
         // The first app has two windows, the fifth has no place in the row.
-        let drawn = draw([stage([1, 1, 2, 3, 4, 5])], in: panel, snapshotsEnabled: true,
+        let drawn = draw([stage([1, 1, 2, 3, 4, 5])], in: panel, cards: cards,
                          badges: ["/1.app": "1", "/3.app": "3", "/5.app": "5"], icons: icons)
         let layers = try decorations(drawn), shown = images(layers)
         #expect(drawn.isComplete)
@@ -136,18 +137,23 @@ struct CardContentTests {
         var snapshots = WindowSnapshots()
         _ = snapshots.begin(request, stages: [stage], periodic: false)
         _ = snapshots.publish(WindowSnapshot(image: image, windowSize: stage.windows[0].frameAX.size), for: 1, request: request)
-        let drawn = draw([stage], in: panel, snapshotsEnabled: true, snapshots: snapshots)
+        let drawn = draw([stage], in: panel, cards: .snapshots, snapshots: snapshots)
         let (card, contents) = try windows(drawn)
         #expect(card.backgroundColor != nil)
         #expect(contents[0].contents as AnyObject? === image && contents[0].backgroundColor == nil)
         #expect(contents[1].contents == nil && contents[1].backgroundColor == ThumbnailLayer.placeholder)
         #expect(contents[0] === drawn.thumbnails[1]?.layer && contents[1] === drawn.thumbnails[2]?.layer)
+
+        // A blank card is the same without the snapshot.
+        let blank = try windows(draw([stage], in: panel, cards: .blanks, snapshots: snapshots))
+        #expect(blank.card.backgroundColor == card.backgroundColor)
+        #expect(blank.contents.allSatisfy { $0.contents == nil && $0.backgroundColor == ThumbnailLayer.placeholder })
     }
 
     @Test func iconCardFillsEachWindowAndBadgesAnAppOnce() throws {
         let icons = [1: try icon("/1.app", framed: true, background: Self.red), 2: try icon("/2.app", framed: true, background: Self.white),
                      3: try icon("/3.app", framed: true)] as [ProcessID: AppIcon]
-        let drawn = draw([stage([1, 1, 2, 3])], in: panel, snapshotsEnabled: false, badges: ["/1.app": "1"], icons: icons)
+        let drawn = draw([stage([1, 1, 2, 3])], in: panel, cards: .icons, badges: ["/1.app": "1"], icons: icons)
         let (card, contents) = try windows(drawn), layers = try decorations(drawn), shown = images(layers)
         #expect(drawn.isComplete && drawn.thumbnails.isEmpty)
         #expect(card.backgroundColor == nil)
@@ -163,22 +169,22 @@ struct CardContentTests {
     @Test func accordionSharesOneBackdropOnlyBetweenDifferentApps() throws {
         let icons = [1: try icon("/1.app", framed: true, background: Self.red),
                      2: try icon("/2.app", framed: true, background: Self.blue)] as [ProcessID: AppIcon]
-        let mixed = try windows(draw([stage([1, 2], accordion: true)], in: panel, snapshotsEnabled: false, icons: icons)).contents
+        let mixed = try windows(draw([stage([1, 2], accordion: true)], in: panel, cards: .icons, icons: icons)).contents
         let backdrops = images(mixed)
         #expect(backdrops[0] === backdrops[1])
         // Together the parts cover the backdrop from side to side.
         #expect(mixed[0].contentsRect.minX == 0 && mixed[1].contentsRect.minX > 0)
         #expect(abs(mixed[1].contentsRect.maxX - 1) < 1e-9 && mixed[0].contentsRect.maxX < 1)
 
-        let same = try windows(draw([stage([1, 1], accordion: true)], in: panel, snapshotsEnabled: false, icons: icons)).contents
+        let same = try windows(draw([stage([1, 1], accordion: true)], in: panel, cards: .icons, icons: icons)).contents
         #expect(same.allSatisfy { $0.contents == nil && $0.backgroundColor == Self.red })
     }
 
     /// Process -1 does not exist, so its icon cannot be loaded.
-    @Test(arguments: [true, false])
-    func missingIconLeavesTheCardIncomplete(snapshotsEnabled: Bool) throws {
-        let icons = [1: try icon("/1.app", framed: !snapshotsEnabled)] as [ProcessID: AppIcon]
-        let drawn = draw([stage([1, -1])], in: panel, snapshotsEnabled: snapshotsEnabled, icons: icons)
+    @Test(arguments: CardKind.allCases)
+    func missingIconLeavesTheCardIncomplete(cards: CardKind) throws {
+        let icons = [1: try icon("/1.app", framed: cards == .icons)] as [ProcessID: AppIcon]
+        let drawn = draw([stage([1, -1])], in: panel, cards: cards, icons: icons)
         #expect(!drawn.isComplete)
         #expect(images(try decorations(drawn)).map { $0 === icons[1]?.bitmap } == [true])
         #expect(try windows(drawn).contents.count == 2)

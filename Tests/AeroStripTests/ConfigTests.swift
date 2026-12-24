@@ -15,16 +15,16 @@ struct ConfigTests {
         #expect(AeroStripConfig.parse("[snapshots]\ninterval = 5").config.snapshotInterval == 5)
     }
 
-    @Test func snapshotsCanBeDisabledIndependentlyOfTheTimer() {
-        let untimed = AeroStripConfig.parse("[snapshots]\nenabled = true\ninterval = 0").config
-        #expect(untimed.snapshotsEnabled && !untimed.capturesPeriodically)
-        let config = AeroStripConfig.parse("[snapshots]\nenabled = false\ninterval = 5").config
-        #expect(!config.snapshotsEnabled && !config.capturesPeriodically)
-        #expect(config.metrics.minimumWindowSide > 0)
-        let timed = AeroStripConfig.parse("[snapshots]\nenabled = true").config
-        #expect(timed.metrics.minimumWindowSide == 0 && timed.capturesPeriodically)
-        #expect(config.snapshotInterval == 5)
-        #expect(config.animations)
+    @Test func onlySnapshotCardsCapturePeriodically() {
+        let untimed = AeroStripConfig.parse("[strip]\ncards = \"snapshots\"\n[snapshots]\ninterval = 0").config
+        #expect(untimed.cards == .snapshots && !untimed.capturesPeriodically)
+        for kind in CardKind.allCases {
+            let config = AeroStripConfig.parse("[strip]\ncards = \"\(kind.rawValue)\"\n[snapshots]\ninterval = 5").config
+            #expect(config.cards == kind && config.snapshotInterval == 5)
+            #expect(config.capturesPeriodically == (kind == .snapshots))
+            // Only an icon in the middle of a window needs room.
+            #expect((config.metrics.minimumWindowSide > 0) == (kind == .icons))
+        }
     }
 
     @Test func defaultFileKeepsTheDefaults() {
@@ -32,14 +32,14 @@ struct ConfigTests {
         #expect(config == AeroStripConfig())
         #expect(warnings.isEmpty)
         // Both need a permission.
-        #expect(!config.badgesEnabled && !config.snapshotsEnabled)
+        #expect(!config.badgesEnabled && config.cards != .snapshots)
     }
 
     /// The defaults of two options could be swapped, or two keys could set the same property.
     @Test func everyOptionSetsItsOwnValue() {
         let others = ["strip.edge": "\"left\"", "strip.align": "\"top\"", "strip.margin-x": "1", "strip.margin-y": "2", "strip.size": "33",
-                      "strip.spacing": "4", "strip.perspective": "0.25", "strip.shrink": "\"off\"", "physics.enabled": "false",
-                      "physics.speed": "0.75", "physics.damping": "0.125", "badges.enabled": "true", "snapshots.enabled": "true",
+                      "strip.spacing": "4", "strip.perspective": "0.25", "strip.shrink": "\"off\"", "strip.cards": "\"blanks\"",
+                      "physics.enabled": "false", "physics.speed": "0.75", "physics.damping": "0.125", "badges.enabled": "true",
                       "snapshots.interval": "7"]
         for option in ConfigOption.all {
             let (config, warnings) = AeroStripConfig.parse("\(option.key) = \(others[option.key] ?? "?")")

@@ -60,19 +60,19 @@ soon as you save the file.
 | `strip.spacing` | `16` | Gap between cards, 0 to 48 |
 | `strip.perspective` | `1` | Card rotation: 0 is flat, 1 is the full turn |
 | `strip.shrink` | `"down"` | Direction in which cards get smaller: `"down"`, `"up"` or `"off"` |
+| `strip.cards` | `"icons"` | What the cards show: `"icons"`, `"snapshots"` or `"blanks"` |
 | `physics.enabled` | `true` | Animations |
 | `physics.speed`, `physics.damping` | `0.5`, `0.5` | Animation speed and bounce, 0 to 1 |
 | `badges.enabled` | `false` | Dock badges on app icons |
-| `snapshots.enabled` | `false` | Live window previews |
 | `snapshots.interval` | `3` | Seconds between preview updates; 0 updates a card only when it enters the strip |
 
 ## Permissions
 
 AeroStrip works without any permission. Two features need one:
 
-- **Screen Recording**, for window previews. macOS asks for it when you set `snapshots.enabled = true`. Restart
-  AeroStrip after you allow it. macOS shows its recording indicator while previews update. Previews stay in memory and
-  never leave your Mac.
+- **Screen Recording**, for window previews. macOS asks for it when you set `strip.cards = "snapshots"`.
+  Restart AeroStrip after you allow it. macOS shows its recording indicator while previews update. Previews stay in memory
+  and never leave your Mac.
 - **Accessibility**, for Dock badges on app icons. AeroStrip asks for it when you set `badges.enabled = true`, and again
   at every launch until you give it in System Settings → Privacy & Security. The name of the section depends on the
   version of macOS:

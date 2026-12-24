@@ -1,7 +1,10 @@
 import AppKit
 import StripCore
 
-/// What a card shows besides its stage letter. A card with snapshots and a card with icons each make it in their own way;
+/// The kinds of card the user can choose from.
+enum CardKind: String, CaseIterable { case icons, snapshots, blanks }
+
+/// What a card shows besides its stage letter. A card with thumbnails and a card with icons each make it in their own way;
 /// the motion, the icons, the badges and the letter are then drawn without knowing the kind. It is loaded for every card
 /// before the motion, which depends on the sizes of the images.
 struct CardContent {
@@ -31,11 +34,12 @@ struct CardContent {
     /// False when an icon could not be loaded.
     let isComplete: Bool
 
-    /// Snapshots of the windows, and the icons of up to four different apps in the corner.
-    static func snapshots(_ slot: StripSlotLayout, from snapshots: WindowSnapshots, badges: [String: String], scale: CGFloat,
-                          cache: AppIconCache) -> CardContent {
+    /// Snapshots of the windows, and the icons of up to four different apps in the corner. Without `snapshots` every window
+    /// is a silhouette.
+    static func thumbnails(_ slot: StripSlotLayout, from snapshots: WindowSnapshots?, badges: [String: String], scale: CGFloat,
+                           cache: AppIconCache) -> CardContent {
         let images = slot.windows.compactMap { window in
-            snapshots.thumbnailImage(for: window.id, matching: window.frameAX.size).map { (window.id, $0) }
+            snapshots?.thumbnailImage(for: window.id, matching: window.frameAX.size).map { (window.id, $0) }
         }
         let (icons, isComplete) = cache.load(slot.applicationPIDsInDesktopOrder.prefix(4), scale: scale, framed: false)
         // The cache can return a framed icon when a plain one cannot be drawn. Its mark is not used here.

@@ -13,7 +13,7 @@ struct StripRedrawTests {
         var keys = ["A", "B"]
         var window = StripRedrawTests.screen
         var screen = StripRedrawTests.screen
-        var style = StripStyle(snapshotsEnabled: false, animations: true, reduceMotion: false, badges: [:])
+        var style = StripStyle(cards: .icons, animations: true, reduceMotion: false, badges: [:])
         var scale: CGFloat = 2
 
         var panel: StripPanelGeometry {
@@ -54,7 +54,7 @@ struct StripRedrawTests {
     }
 
     @Test func changesInsideTheCardsWaitForTheShiftToEnd() {
-        let still = StripStyle(snapshotsEnabled: false, animations: true, reduceMotion: true, badges: [:])
+        let still = StripStyle(cards: .icons, animations: true, reduceMotion: true, badges: [:])
         let moved = Self.screen.offsetBy(dx: 1440, dy: 0)
         for request in [Request(window: Self.halfWindow), Request(screen: moved), Request(style: still), Request(scale: 1)] {
             #expect(redraw(request, at: end / 2) == .wait(end / 2))
@@ -63,8 +63,8 @@ struct StripRedrawTests {
     }
 
     @Test func otherCardsAndContentNeverWait() {
-        let badged = StripStyle(snapshotsEnabled: false, animations: true, reduceMotion: false, badges: ["/Applications/Mail.app": "1"])
-        let snapshots = StripStyle(snapshotsEnabled: true, animations: true, reduceMotion: false, badges: [:])
+        let badged = StripStyle(cards: .icons, animations: true, reduceMotion: false, badges: ["/Applications/Mail.app": "1"])
+        let snapshots = StripStyle(cards: .snapshots, animations: true, reduceMotion: false, badges: [:])
         for request in [Request(keys: ["C", "A", "B"]), Request(keys: ["B", "A"]), Request(keys: ["B"]), Request(style: badged),
                         Request(style: snapshots), Request(screen: Self.resized)] {
             #expect(redraw(request, at: end / 2) == .draw)

@@ -40,7 +40,7 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `Drawing`: `StripView` owns the panel. `DrawnStrip.redraw` decides whether what is asked for is drawn now, waits for the
     cards to come to rest or is there already. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one:
     it loads the images, builds the layers and plays the tracks of `StripMotion`. `CardContent` is what a card shows, made by
-    `.snapshots` or `.icons`. What differs between the two kinds of card belongs there; otherwise only `drawWindows` tells
+    `.thumbnails` or `.icons`. What differs between the kinds of card belongs there; otherwise only `drawWindows` tells
     them apart, because their windows are different layers.
 - `Tests`: Swift Testing (`@Test`, `#expect`), one target per module.
 - `packaging`, `scripts`, `.github/workflows`: app bundle, cask template, CI and releases. See `docs/releasing.md`.
@@ -62,11 +62,11 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   Convert with `ScreenCoordinateSpace`.
 - Never call the `aerospace` CLI or read the window list on the main thread in response to an event. Return
   `StripState.refresh()` from the transition: it coalesces requests, and the controller reads in the background.
-- Every capture lights the macOS recording indicator. Capture only when snapshots are enabled and the strip is
+- Every capture lights the macOS recording indicator. Capture only for snapshot cards and while the strip is
   visible, and never in a macOS full-screen Space.
 - "Full screen" means the native macOS one (`macos_native_fullscreen`). `aerospace fullscreen` is an ordinary layout.
-- The app must work without any permission. Screen Recording is requested only when snapshots are enabled;
-  Accessibility only when badges are, and only to read them from the Dock. A new ad-hoc build loses both: check the
+- The app must work without any permission. Screen Recording is requested only for snapshot cards;
+  Accessibility only when badges are enabled, and only to read them from the Dock. A new ad-hoc build loses both: check the
   permission before you look for a bug in the badges. See "Permissions" in `README.md`.
 - Badges need control of the whole Mac since macOS 27.3. Access to the Dock alone has no effect, and `lsappinfo`, which
   needs no permission, does not know the badges of some apps, such as Messages.

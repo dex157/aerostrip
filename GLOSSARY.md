@@ -8,6 +8,10 @@ A strip of workspace cards drawn on top of the AeroSpace window manager.
 A card that shows its windows as they look, with the icons of its apps in the corner.
 _Avoid_: Thumbnail card, preview card
 
+**Blank card**:
+A card that shows its windows in gray, with the icons of its apps in the corner, like a **Snapshot card** without the snapshots.
+_Avoid_: Placeholder card, empty card
+
 **Icon card**:
 A card that shows its windows as outlines in the colors of their apps, with an icon in the middle of each window or stack of windows.
 _Avoid_: Framed icon card, outline card

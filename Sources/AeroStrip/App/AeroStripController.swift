@@ -34,7 +34,7 @@ final class AeroStripController {
         loadBindings()
         subscription = AeroSubscription { [weak self] in self?.handle($0) }
         if config.badgesEnabled { DockAccess.request() }
-        if config.snapshotsEnabled { WindowCapture.requestAccess() }
+        if config.cards == .snapshots { WindowCapture.requestAccess() }
         startSnapshotTimer()
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -104,7 +104,7 @@ final class AeroStripController {
 
     private func startSnapshotTimer() {
         snapshotTimer?.invalidate()
-        if !config.snapshotsEnabled { Log.debug("preview", "Window capture disabled, showing framed icons") }
+        if config.cards != .snapshots { Log.debug("preview", "Window capture disabled, showing \(config.cards.rawValue)") }
         // Keep polling geometry, missing snapshots and bindings even with periodic capture disabled.
         let interval = config.capturesPeriodically ? config.snapshotInterval : 3
         snapshotTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
@@ -118,13 +118,13 @@ final class AeroStripController {
         config = configFile.load()
         guard config != old else { return }
         Log.info("config", "reloaded \(configFile.url.path)")
-        if old.snapshotsEnabled && !config.snapshotsEnabled {
+        if old.cards == .snapshots && config.cards != .snapshots {
             capture.pause()
             capture = WindowCapture()
         }
         if !old.badgesEnabled && config.badgesEnabled { DockAccess.request() }
-        if !old.snapshotsEnabled && config.snapshotsEnabled { WindowCapture.requestAccess() }
-        if old.snapshotInterval != config.snapshotInterval || old.snapshotsEnabled != config.snapshotsEnabled {
+        if old.cards != .snapshots && config.cards == .snapshots { WindowCapture.requestAccess() }
+        if old.snapshotInterval != config.snapshotInterval || old.cards != config.cards {
             startSnapshotTimer()
         }
         monitorBadges()
@@ -177,11 +177,11 @@ final class AeroStripController {
         let panel = StripPanelGeometry(visibleAX: display.visibleFrameAX, coordinates: display.coordinates, edge: config.edge,
                                        metrics: config.metrics, marginX: config.marginX, marginY: config.marginY)
         let stages = state.stages(in: panel.stripAreaAX, capacity: panel.capacity)
-        let style = StripStyle(snapshotsEnabled: config.snapshotsEnabled, animations: config.animations,
+        let style = StripStyle(cards: config.cards, animations: config.animations,
                                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                                badges: config.badgesEnabled ? badges : [:])
         view.present(stages, in: panel, style: style, dropInKey: dropIn, physics: config.physics, snapshots: capture.snapshots)
-        guard config.snapshotsEnabled else { return }
+        guard config.cards == .snapshots else { return }
         capture.update(stages, periodic: periodicCapture && config.capturesPeriodically) { [weak self] id, snapshots in
             self?.view?.refreshThumbnails(from: snapshots, for: id)
         }

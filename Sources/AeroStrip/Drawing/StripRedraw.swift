@@ -19,7 +19,7 @@ extension DrawnStrip {
         guard isComplete, let drawnStyle = self.style else { return .draw }
         if let remaining = motion.remainingShift(at: now), self.layout.slots.map(\.key) == layout.slots.map(\.key),
            self.layout.panelFrameAppKit.size == layout.panelFrameAppKit.size,
-           drawnStyle.snapshotsEnabled == style.snapshotsEnabled, drawnStyle.badges == style.badges {
+           drawnStyle.cards == style.cards, drawnStyle.badges == style.badges {
             return .wait(remaining)
         }
         return self.layout == layout && drawnStyle == style && self.scale == scale ? .keep : .draw
