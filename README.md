@@ -147,7 +147,13 @@ AeroStrip works without any permission. Two features need one:
 
 Check that `badges.enabled` is `true`. Without the permission there are no badges at all. A copy you build yourself has
 no permanent signature, so a permission given to one build does not apply to the next, even if AeroStrip is still in the
-list. After you install a new build, clear the old permission and add AeroStrip again as described above:
+list. To keep the permissions from now on, create a certificate once, and `scripts/build-app.sh` will sign with it:
+
+```bash
+scripts/make-certificate.sh ~/.aerostrip-signing/certificate.p12
+```
+
+After you install a build with another signature, clear the old permission and add AeroStrip again as described above:
 
 ```bash
 tccutil reset Accessibility io.github.dex157.aerostrip

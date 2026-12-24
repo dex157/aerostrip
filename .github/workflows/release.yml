@@ -25,8 +25,8 @@ jobs:
 
       - name: Import the signing certificate
         env:
-          P12: ${{ secrets.DEVELOPER_ID_P12 }}
-          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          P12: ${{ secrets.CODESIGN_P12 }}
+          P12_PASSWORD: ${{ secrets.CODESIGN_P12_PASSWORD }}
         run: |
           keychain="$RUNNER_TEMP/signing.keychain-db"
           password="$(uuidgen)"
@@ -38,23 +38,16 @@ jobs:
           rm "$RUNNER_TEMP/certificate.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
-          [[ -n "$identity" ]] || { echo "::error::No valid Developer ID Application identity in the certificate"; exit 1; }
+          # The certificate is self-signed, so it is not among the valid identities.
+          identity="$(security find-identity -p codesigning "$keychain" | awk '/"aerostrip-codesign-certificate"/ && !found { print $2; found = 1 }')"
+          [[ -n "$identity" ]] || { echo "::error::No aerostrip-codesign-certificate in the .p12 file"; exit 1; }
           echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
 
       - name: Build and sign
         run: scripts/build-app.sh "$VERSION"
 
-      - name: Notarize
-        env:
-          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-        run: |
-          export NOTARY_KEY_FILE="$RUNNER_TEMP/notary.p8"
-          trap 'rm -f "$NOTARY_KEY_FILE"' EXIT
-          printf '%s\n' "$NOTARY_KEY" > "$NOTARY_KEY_FILE"
-          scripts/notarize.sh "$VERSION"
+      - name: Archive
+        run: ditto -c -k --keepParent dist/AeroStrip.app "dist/AeroStrip-v$VERSION.zip"
 
       - name: Publish the GitHub release
         env:

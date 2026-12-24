@@ -10,7 +10,7 @@ swift build                     # debug build
 swift test                      # all tests
 swift test --filter ConfigTests # one suite
 swift format lint -r Sources Tests Package.swift scripts
-scripts/build-app.sh            # universal dist/AeroStrip.app with an ad-hoc signature
+scripts/build-app.sh            # universal dist/AeroStrip.app, signed with the certificate of scripts/make-certificate.sh or ad hoc
 swift scripts/make-icon.swift   # render packaging/icon.svg to AppIcon.icns and docs/icon.png
 scripts/make-demo.sh            # render the pictures of README.md to docs/demo
 ```

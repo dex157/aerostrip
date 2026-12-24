@@ -1,7 +1,7 @@
 # Releasing
 
-Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests, builds a universal app, signs and
-notarizes it, publishes a GitHub release with the zip, and updates the cask in `dex157/homebrew-tap`.
+Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests, builds a universal app, signs it, publishes
+a GitHub release with the zip, and updates the cask in `dex157/homebrew-tap`.
 
 ```bash
 git tag v0.1.0
@@ -10,17 +10,26 @@ git push origin v0.1.0
 
 ## One-time setup
 
-### 1. Apple
+### 1. Certificate
 
-You need an [Apple Developer Program](https://developer.apple.com/programs/enroll/) membership.
+AeroStrip is signed the way AeroSpace is: with a self-signed certificate and without notarization, so it needs no Apple
+Developer Program membership. macOS ties the permissions of the app to the certificate, and they survive an update.
 
-1. Certificate: in Xcode, open Settings → Accounts → Manage Certificates and add a **Developer ID Application**
-   certificate. Export it from Keychain Access, together with its private key, as a password-protected `.p12`.
-2. Notarization key: in App Store Connect, open Users and Access → Integrations → Team Keys and generate a key with
-   the Developer role. Download the `.p8` and note the Key ID and the Issuer ID.
+```bash
+scripts/make-certificate.sh ~/.aerostrip-signing/certificate.p12
+```
 
-Keep both files in a safe place outside the repository. If the certificate leaks, it has to be revoked, and apps
-already signed with it stop launching.
+This adds `aerostrip-codesign-certificate` to your login keychain, where `scripts/build-app.sh` finds it, and writes the
+`.p12` file for GitHub. The password of the file is in the keychain under the same name:
+
+```bash
+security find-generic-password -s aerostrip-codesign-certificate -w
+```
+
+Keep a copy of the file and its password in a safe place outside the repository. With a new certificate every user has to
+give the permissions again. With a stolen one somebody else's app can use the permissions given to AeroStrip.
+
+macOS does not open such an app after a browser has downloaded it. The cask removes the quarantine mark that causes this.
 
 ### 2. Homebrew tap
 
@@ -43,12 +52,15 @@ Add these as secrets of the environment, not of the repository:
 
 | Secret | Value |
 |---|---|
-| `DEVELOPER_ID_P12` | The `.p12` file in base64: `base64 -i certificate.p12` |
-| `DEVELOPER_ID_P12_PASSWORD` | Its password |
-| `NOTARY_KEY` | Contents of the `.p8` file |
-| `NOTARY_KEY_ID` | Key ID |
-| `NOTARY_ISSUER_ID` | Issuer ID |
+| `CODESIGN_P12` | The `.p12` file in base64 |
+| `CODESIGN_P12_PASSWORD` | Its password |
 | `TAP_DEPLOY_KEY` | Private deploy key from step 2 |
+
+```bash
+base64 -i ~/.aerostrip-signing/certificate.p12 | gh secret set CODESIGN_P12 --repo dex157/aerostrip --env release
+security find-generic-password -s aerostrip-codesign-certificate -w | tr -d '\n' |
+    gh secret set CODESIGN_P12_PASSWORD --repo dex157/aerostrip --env release
+```
 
 ## With the first release
 
@@ -58,7 +70,8 @@ Replace the "Install" section of `README.md` with:
 brew install --cask dex157/tap/aerostrip
 ```
 
-and a link to the Releases page. Keep the source build as an alternative.
+and a link to the Releases page. Say there that a zip from that page needs
+`xattr -d com.apple.quarantine /Applications/AeroStrip.app`. Keep the source build as an alternative.
 
 ## If a release fails
 

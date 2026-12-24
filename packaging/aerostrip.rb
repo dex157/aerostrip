@@ -11,6 +11,11 @@ cask "aerostrip" do
 
   app "AeroStrip.app"
 
+  # The app is signed with a self-signed certificate and is not notarized, so macOS would refuse to open it.
+  postflight_steps do
+    run "/usr/bin/xattr", args: ["-d", "com.apple.quarantine", "{{appdir}}/AeroStrip.app"], must_succeed: false
+  end
+
   uninstall quit: "io.github.dex157.aerostrip"
 
   zap trash: [
