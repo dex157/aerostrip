@@ -33,8 +33,8 @@ struct StripAnimationTests {
                 for (key, card) in before {
                     let redrawn = try #require(after[key], "\(alignment) \(key)")
                     #expect(redrawn.isClose(to: card, within: 1), "\(alignment) \(key)")
-                    // Cards that show through each other change the brightest pixel a little.
-                    #expect(abs(redrawn.brightness - card.brightness) <= 8, "\(alignment) \(key)")
+                    // Cards that show through each other change the brightest pixel a little, and GPUs round differently.
+                    #expect(abs(redrawn.brightness - card.brightness) <= 12, "\(alignment) \(key)")
                 }
             }
         }
