@@ -65,7 +65,7 @@ struct StripDrawing {
             var layers = SlotLayers(reusing: previous[card.slot.key], size: size)
             drawCard(card, layers: &layers)
             addDecorationGroups(card, layers: layers)
-            addIcons(card, layers: layers)
+            addIcons(card, layers: &layers)
             addLetter(card, layers: &layers)
             drawn.slots[card.slot.key] = layers
         }

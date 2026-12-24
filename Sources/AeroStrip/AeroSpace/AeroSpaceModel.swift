@@ -50,10 +50,17 @@ struct AeroWindow: Codable, Equatable {
     let layout: AeroLayout
     let pid: ProcessID
     var rootLayout: AeroLayout?
+    var appID: String?
+    var appName: String?
+
+    /// Whether AeroSpace has the window in the same place.
+    func isPlaced(like other: AeroWindow) -> Bool {
+        workspace == other.workspace && layout == other.layout && rootLayout == other.rootLayout
+    }
 
     enum CodingKeys: String, CodingKey {
         case id = "window-id", workspace, layout = "window-parent-container-layout", pid = "app-pid"
-        case rootLayout = "workspace-root-container-layout"
+        case rootLayout = "workspace-root-container-layout", appID = "app-bundle-id", appName = "app-name"
     }
 }
 

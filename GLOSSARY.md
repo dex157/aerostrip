@@ -28,6 +28,15 @@ _Avoid_: Overlays, labels
 Everything that moves between what is displayed and the next strip: the **Shift** and the movement of the **Decorations**, which can outlast it.
 _Avoid_: Animation
 
+**Carry**:
+Dragging a window with the mouse, by itself or from its card. Let go over a card, the window moves to the workspace of that
+card; from a card it can also go to the current workspace.
+_Avoid_: Drop (cards drop into the strip), drag
+
+**New card**:
+The dashed outline beside the cards while a window is carried there. It stands for a workspace without a card.
+_Avoid_: Empty slot, placeholder
+
 **Slide**:
 The movement of a stage letter down its card to make way for the icons of other cards.
 _Avoid_: Letter offset, letter drop

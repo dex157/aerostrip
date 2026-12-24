@@ -26,10 +26,16 @@ enum Desktop {
 
     /// Every layer-0 window WindowServer has, front to back. AeroSpace keeps hidden windows on screen in a
     /// corner, so they are listed too.
-    static func windowList() -> [DesktopWindowEntry] {
-        guard let info = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-            return []
-        }
+    static func windowList() -> [DesktopWindowEntry] { entries([.optionAll, .excludeDesktopElements]) }
+
+    /// The layer-0 windows on the Spaces that are showing, front to back.
+    static func windowsOnScreen() -> [DesktopWindowEntry] { entries([.optionOnScreenOnly, .excludeDesktopElements]) }
+
+    /// One window, which is much faster to read than a list. Nil when it is gone.
+    static func window(_ id: WindowID) -> DesktopWindowEntry? { entries(.optionIncludingWindow, relativeTo: id).first }
+
+    private static func entries(_ options: CGWindowListOption, relativeTo window: WindowID = kCGNullWindowID) -> [DesktopWindowEntry] {
+        guard let info = CGWindowListCopyWindowInfo(options, window) as? [[String: Any]] else { return [] }
         return info.compactMap { entry in
             guard let number = entry[kCGWindowNumber as String] as? Int,
                   entry[kCGWindowOwnerPID as String] is Int,

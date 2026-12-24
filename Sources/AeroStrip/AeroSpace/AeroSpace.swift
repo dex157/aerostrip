@@ -1,4 +1,5 @@
 import Foundation
+import StripCore
 
 /// The `aerospace` command-line client.
 enum Aero {
@@ -23,14 +24,14 @@ enum Aero {
 
     static func windows() -> [AeroWindow]? {
         run(["list-windows", "--all", "--json", "--format",
-             "%{window-id} %{workspace} %{window-parent-container-layout} %{workspace-root-container-layout} %{app-pid}"])
+             "%{window-id} %{workspace} %{window-parent-container-layout} %{workspace-root-container-layout} %{app-pid}"
+                 + " %{app-bundle-id} %{app-name}"])
             .flatMap { try? JSONDecoder().decode([AeroWindow].self, from: $0) }
     }
 
-    // AeroSpace 0.22 doesn't expose accordion-padding through config --get.
-    static func accordionPadding() -> CGFloat {
-        let path = text(["config", "--config-path"])
-        return AeroStrip.accordionPadding(inConfig: path.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? "")
+    /// The text of the config file, for what AeroSpace doesn't expose through config --get. Empty if it can't be read.
+    static func configText() -> String {
+        text(["config", "--config-path"]).flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
     }
 
     static func focusedWorkspace() -> String? { text(["list-workspaces", "--focused"]) }
@@ -47,6 +48,11 @@ enum Aero {
 
     static func focus(workspace: String) {
         DispatchQueue.global().async { _ = run(["workspace", workspace]) }
+    }
+
+    /// Returns when AeroSpace has moved the window. Without `focuses` the focus stays in the current workspace.
+    static func move(_ window: WindowID, to workspace: String, focuses: Bool) {
+        _ = run(["move-node-to-workspace"] + (focuses ? ["--focus-follows-window"] : []) + ["--window-id", String(window), "--", workspace])
     }
 
     private static func text(_ args: [String]) -> String? {

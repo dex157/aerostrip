@@ -17,6 +17,7 @@ final class AeroStripController {
     private var subscription: AeroSubscription?
     private var configWatcher: ConfigWatcher?
     private var badgeMonitor: DockBadgeMonitor?
+    private var carryMonitor: WindowCarryMonitor?
     private var snapshotTimer: Timer?
 
     init(configFile: ConfigFile, layoutCache: WorkspaceLayoutCache) {
@@ -29,7 +30,7 @@ final class AeroStripController {
     func start() {
         rebuildStrip()
         state.start(at: Aero.focusedWorkspace())
-        state.configure(accordionPadding: Aero.accordionPadding())
+        state.configure(config: Aero.configText())
         observe(Aero.windows(), entries: Desktop.windowList())
         loadBindings()
         subscription = AeroSubscription { [weak self] in self?.handle($0) }
@@ -45,6 +46,7 @@ final class AeroStripController {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.send { $0.spaceChanged() } }
+        carryMonitor = WindowCarryMonitor { [weak self] in self?.handle($0, fromCard: false) }
         configWatcher = ConfigWatcher(file: configFile.url) { [weak self] in self?.reloadConfig() }
     }
 
@@ -53,6 +55,30 @@ final class AeroStripController {
     private func handle(_ event: AeroEvent) {
         Log.debug("aero", "event \(event)")
         send { $0.handle(event, now: Date()) }
+    }
+
+    private func handle(_ event: CarryEvent, fromCard: Bool) {
+        guard let view else { return }
+        func aim(_ window: WindowID, _ pointer: CGPoint) -> (target: CarryTarget?, workspace: String?) {
+            let target = view.carryTarget(at: pointer, newKey: state.workspaceBesideCards(for: window))
+            return (target, state.destination(of: window, at: target, fromCard: fromCard))
+        }
+        switch event {
+        case let .moved(window, pointer):
+            guard state.manages(window) else { return }
+            let (target, workspace) = aim(window, pointer)
+            view.showCarry(to: workspace == nil ? nil : target)
+        case let .released(window, pointer):
+            guard let workspace = aim(window, pointer).workspace else { view.endCarry(); return }
+            Log.debug("carry", "window \(window) to workspace \(workspace)")
+            let focuses = workspace == state.current
+            // Until AeroSpace has taken the window away, it would cover the strip again.
+            read(.userInteractive, { Aero.move(window, to: workspace, focuses: focuses) }) { controller, _ in
+                controller.view?.endCarry()
+                // Read the windows again once AeroSpace has laid them out.
+                controller.send { $0.refresh() + [.refresh(after: 0.3)] }
+            }
+        }
     }
 
     private func send(_ transition: (inout StripState) -> [StripState.Effect]) { perform(transition(&state)) }
@@ -72,6 +98,7 @@ final class AeroStripController {
             case .loadBindings: loadBindings()
             case let .refresh(delay): later(delay) { $0.send { $0.refresh() } }
             case let .placeStrip(delay): later(delay) { $0.send { $0.placeStrip() } }
+            case let .resize(windows): resize(windows)
             case let .checkPrediction(prediction, delay): later(delay) { $0.check(prediction) }
             }
         }
@@ -97,8 +124,8 @@ final class AeroStripController {
     }
 
     private func loadBindings() {
-        read(.utility, { (Aero.bindings(), Aero.accordionPadding()) }) { controller, loaded in
-            controller.state.configure(bindings: loaded.0, accordionPadding: loaded.1)
+        read(.utility, { (Aero.bindings(), Aero.configText()) }) { controller, loaded in
+            controller.state.configure(bindings: loaded.0, config: loaded.1)
         }
     }
 
@@ -139,6 +166,14 @@ final class AeroStripController {
         }
     }
 
+    private func resize(_ windows: [WindowResize]) {
+        guard AXIsProcessTrusted() else { return }
+        read(.userInitiated, { windows.forEach { $0.apply() } }) { controller, _ in
+            // Let the apps draw themselves before the capture.
+            controller.perform([.refresh(after: 0.4)])
+        }
+    }
+
     private func observe(_ windows: [AeroWindow]?, entries: [DesktopWindowEntry]) {
         let effects = state.observe(windows, entries: entries, display: Desktop.primaryDisplay()?.frameAX,
                                     screens: Desktop.screenFrames())
@@ -157,7 +192,7 @@ final class AeroStripController {
         view = nil
         if !state.fullScreen {
             view = StripView(icons: icons, onSettled: { [weak self] in self?.send { $0.refresh() } },
-                             onClick: { Aero.focus(workspace: $0) })
+                             onClick: { Aero.focus(workspace: $0) }, onCarry: { [weak self] in self?.handle($0, fromCard: true) })
         }
         monitorBadges()
     }
@@ -182,6 +217,7 @@ final class AeroStripController {
                                badges: config.badgesEnabled ? badges : [:])
         view.present(stages, in: panel, style: style, dropInKey: dropIn, physics: config.physics, snapshots: capture.snapshots)
         guard config.cards == .snapshots else { return }
+        send { $0.resizeWindows(on: stages) }
         capture.update(stages, periodic: periodicCapture && config.capturesPeriodically) { [weak self] id, snapshots in
             self?.view?.refreshThumbnails(from: snapshots, for: id)
         }

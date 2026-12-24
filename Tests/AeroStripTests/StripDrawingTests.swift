@@ -72,6 +72,27 @@ struct StripMotionEndTests {
     }
 }
 
+/// A snapshot is cropped to the frame the window will have, and never distorted.
+@Test func aSnapshotOfAnotherSizeShowsItsTopLeftCorner() {
+    let window = CGSize(width: 1600, height: 1000)
+    #expect(ThumbnailLayer.shownPart(of: window, in: window) == CGRect(x: 0, y: 0, width: 1, height: 1))
+    #expect(ThumbnailLayer.shownPart(of: window, in: CGSize(width: 800, height: 1000)) == CGRect(x: 0, y: 0, width: 0.5, height: 1))
+    #expect(ThumbnailLayer.shownPart(of: CGSize(width: 800, height: 1000), in: window) == CGRect(x: 0, y: 0.5, width: 1, height: 0.5))
+}
+
+@Test func onlyTheMarkedCardHasAnOutline() throws {
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+    let panel = StripPanelGeometry(visibleAX: screen, coordinates: ScreenCoordinateSpace(primaryHeight: 900), edge: .right,
+                                   metrics: StripMetrics())
+    let stages = ["A", "B"].map { StripRenderStage(key: $0, windows: [StripRenderWindow(id: 1, pid: -1, frameAX: screen)]) }
+    let drawn = draw(stages, in: panel, cards: .blanks)
+    let first = try #require(drawn.slots["A"]), second = try #require(drawn.slots["B"])
+    first.mark(true)
+    #expect(first.item.borderWidth > 0 && second.item.borderWidth == 0)
+    first.mark(false)
+    #expect(first.item.borderWidth == 0 && first.item.cornerRadius == 0)
+}
+
 private func draw(_ stages: [StripRenderStage], in panel: StripPanelGeometry, cards: CardKind, badges: [String: String] = [:],
                   icons: [ProcessID: AppIcon] = [:], snapshots: WindowSnapshots = WindowSnapshots()) -> DrawnStrip {
     let update = StripPresentation.empty.update(to: stages, in: panel, dropInKey: nil, origins: nil, physics: .balanced)
@@ -130,6 +151,19 @@ struct CardContentTests {
         // A badge follows its icon.
         for (index, pid) in [(0, 1), (2, 2), (3, 3), (5, 4)] { #expect(shown[index] === icons[ProcessID(pid)]?.bitmap) }
         #expect(layers.allSatisfy { $0.shadowOpacity == CardStyle.shadowOpacity })
+    }
+
+    /// The front window covers the others, but not their icons.
+    @Test func anIconStandsForTheWindowOfItsApp() throws {
+        let icons = try Dictionary(uniqueKeysWithValues: (1...2).map { (ProcessID($0), try icon("/\($0).app", framed: false)) })
+        let drawn = draw([stage([1, 2], accordion: true)], in: panel, cards: .snapshots, icons: icons)
+        let slot = try #require(drawn.layout.slots.first), layers = try #require(drawn.slots["A"])
+        #expect(layers.apps.map(\.pid) == [1, 2])
+        // The first icon is in front of the second, which starts at its right side.
+        let frames = layers.apps.map { $0.icon.convert($0.icon.bounds, to: layers.foreground) }
+        #expect(drawn.window(at: CGPoint(x: frames[0].midX, y: frames[0].midY), on: slot)?.pid == 1)
+        #expect(drawn.window(at: CGPoint(x: frames[1].maxX - 1, y: frames[1].midY), on: slot)?.pid == 2)
+        #expect(drawn.window(at: CGPoint(x: slot.hitRect.midX, y: slot.centerY), on: slot)?.pid == 2)
     }
 
     @Test func snapshotCardShowsSnapshotsOnItsOwnBackground() throws {

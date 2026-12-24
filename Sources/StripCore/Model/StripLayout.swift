@@ -30,6 +30,8 @@ package struct StripWindowLayout: Equatable, Sendable {
     package let id: WindowID
     package let pid: ProcessID
     package let frameAX: CGRect
+    /// The size of the window now, which its snapshot has too.
+    package let windowSize: CGSize
     /// Window rectangle in the thumbnail plane before perspective projection (Y up).
     package let itemRect: CGRect
     /// Bounding rectangle of the projected window in panel coordinates (AppKit, Y up).
@@ -56,6 +58,12 @@ package struct StripSlotLayout: Equatable, Sendable {
     package var applicationPIDsInDesktopOrder: [ProcessID] {
         var seen: Set<ProcessID> = []
         return windowsInDesktopOrder.compactMap { seen.insert($0.pid).inserted ? $0.pid : nil }
+    }
+
+    /// The front window under the panel point, for a card at rest. In a gap between the windows it is the front one of all.
+    package func window(at point: CGPoint) -> StripWindowLayout? {
+        let point = geometry.homography.planePoint(at: point)
+        return windows.last { $0.itemRect.contains(point) } ?? windows.last
     }
 
     /// Whether the card, grown by `slop` on every side, is under the panel point.
@@ -103,6 +111,12 @@ package struct StripLayout: Equatable, Sendable {
         }
     }
 
+    /// Whether the panel point is in the column of the cards, or above or below it.
+    package func columnContains(_ point: CGPoint) -> Bool {
+        let cards = slots.reduce(CGRect.null) { $0.union($1.hitRect) }.insetBy(dx: -Self.clickSlop, dy: 0)
+        return !cards.isNull && (cards.minX...cards.maxX).contains(point.x) && (0...panelFrameAppKit.height).contains(point.y)
+    }
+
     func sharesPanel(with other: StripLayout) -> Bool {
         panelFrameAppKit == other.panelFrameAppKit && onLeft == other.onLeft
     }
@@ -136,7 +150,7 @@ extension StripSlotLayout {
         key = stage.key
         self.geometry = geometry
         windows = zip(stage.windows, rects).map { window, rect in
-            StripWindowLayout(id: window.id, pid: window.pid, frameAX: window.frameAX, itemRect: rect,
+            StripWindowLayout(id: window.id, pid: window.pid, frameAX: window.frameAX, windowSize: window.windowSize, itemRect: rect,
                               hitRect: geometry.homography.bounds(of: rect))
         }
         unionRect = union.isEmpty ? itemBounds : union

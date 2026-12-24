@@ -24,7 +24,7 @@ struct WindowSnapshots {
         var targets: [StripRenderWindow] = []
         for stage in stages {
             for window in stage.windows.reversed() {
-                let size = window.frameAX.size
+                let size = window.windowSize
                 if let old = previous[window.id], old.key == stage.key, old.pid == window.pid,
                    old.size == size, !periodic || old.request != nil {
                     visible[window.id] = old

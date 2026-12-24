@@ -112,6 +112,53 @@ make("demo.gif") {
     }
 }
 
+make("carry.gif") {
+    let canvas = Canvas(size: CGSize(width: 1200, height: 750), scale: 1.2, background: background)
+    let screen = DemoScreen(
+        on: canvas, frame: CGRect(origin: .zero, size: canvas.size), config: config { $0.cards = .snapshots }, keys: "BCMT",
+        showsWindows: true)
+    // Its windows are as wide as when the recording ends, so that it loops.
+    screen.move(.notes, to: "T")
+    screen.move(.notes, to: "B")
+    let pointer = makePointer()
+    canvas.update { canvas.content.addSublayer(pointer) }
+    let rest = CGPoint(x: 700, y: 330)
+    // Onto a card and back to the screen, then below the cards and back.
+    let carries: [(start: () -> CGPoint, end: () -> CGPoint, key: String)] = [
+        ({ screen.titleBar(of: .notes) }, { screen.center(of: "T") }, "T"),
+        ({ screen.center(of: .notes, on: "T") }, { rest }, "B"),
+        ({ screen.titleBar(of: .notes) }, { CGPoint(x: screen.center(of: "T").x, y: 75) }, "N"),
+        ({ screen.center(of: .notes, on: "N") }, { rest }, "B"),
+    ]
+    let period: TimeInterval = 2.6
+    var (from, start, end) = (rest, rest, rest)
+    var isCarrying = false
+    let events = carries.enumerated().flatMap { index, carry -> [(at: TimeInterval, run: () -> Void)] in
+        let begin = Double(index) * period
+        return [
+            (begin, { (from, start, end) = (index == 0 ? rest : end, carry.start(), carry.end()) }),
+            (begin + 0.9, { isCarrying = true }),
+            (
+                begin + 2.2,
+                {
+                    isCarrying = false
+                    screen.move(.notes, to: carry.key)
+                }
+            ),
+        ]
+    }
+    return gif(canvas, duration: period * Double(carries.count), events: events) { time in
+        func moving(_ a: CGPoint, _ b: CGPoint, _ part: Double) -> CGPoint {
+            let part = min(1, max(0, part)), eased = part * part * (3 - 2 * part)
+            return CGPoint(x: a.x + (b.x - a.x) * eased, y: a.y + (b.y - a.y) * eased)
+        }
+        let step = time.truncatingRemainder(dividingBy: period)
+        let point = !isCarrying && step < 1.5 ? moving(from, start, (step - 0.3) / 0.5) : moving(start, end, (step - 0.9) / 0.9)
+        canvas.update { pointer.position = point }
+        if isCarrying { screen.carry(.notes, from: start, to: point, newKey: "N") }
+    }
+}
+
 make("cards.png") {
     still(
         columns(

@@ -9,6 +9,7 @@ enum CardKind: String, CaseIterable { case icons, snapshots, blanks }
 /// before the motion, which depends on the sizes of the images.
 struct CardContent {
     struct Icon {
+        let pid: ProcessID
         let image: CGImage
         let picture: StripIcon.Picture
         let castsShadow: Bool
@@ -39,12 +40,12 @@ struct CardContent {
     static func thumbnails(_ slot: StripSlotLayout, from snapshots: WindowSnapshots?, badges: [String: String], scale: CGFloat,
                            cache: AppIconCache) -> CardContent {
         let images = slot.windows.compactMap { window in
-            snapshots?.thumbnailImage(for: window.id, matching: window.frameAX.size).map { (window.id, $0) }
+            snapshots?.thumbnailImage(for: window.id, matching: window.windowSize).map { (window.id, $0) }
         }
         let (icons, isComplete) = cache.load(slot.applicationPIDsInDesktopOrder.prefix(4), scale: scale, framed: false)
         // The cache can return a framed icon when a plain one cannot be drawn. Its mark is not used here.
-        let row = icons.map { icon in
-            Icon(image: icon.bitmap, picture: .icon(ink: icon.visibleUnitRect), castsShadow: true,
+        let row = icons.map { pid, icon in
+            Icon(pid: pid, image: icon.bitmap, picture: .icon(ink: icon.visibleUnitRect), castsShadow: true,
                  badge: icon.badge(from: badges, scale: scale))
         }
         // Keep the gaps between screenshots on the card.
@@ -62,12 +63,12 @@ struct CardContent {
             let group = indices.map { windows[$0] }
             let loaded = cache.load(group.map(\.pid), scale: scale, framed: true)
             isComplete = isComplete && loaded.isComplete
-            let backgrounds = loaded.icons.map { $0.artwork?.background ?? ThumbnailLayer.placeholder }
+            let backgrounds = loaded.icons.map { $0.icon.artwork?.background ?? ThumbnailLayer.placeholder }
             groups.append(WindowGroup(windows: group, backgrounds: backgrounds))
-            rows.append(Row(place: .centered(on: group), icons: loaded.icons.map { icon in
+            rows.append(Row(place: .centered(on: group), icons: loaded.icons.map { pid, icon in
                 // An app's badge appears once per card.
                 let isFirst = icon.applicationURL.map { badged.insert($0).inserted } == true
-                return Icon(image: icon.artwork?.mark ?? icon.bitmap,
+                return Icon(pid: pid, image: icon.artwork?.mark ?? icon.bitmap,
                             picture: icon.artwork == nil ? .icon(ink: icon.visibleUnitRect) : .mark,
                             castsShadow: icon.artwork?.isNearWhite != true,
                             badge: isFirst ? icon.badge(from: badges, scale: scale) : nil)
@@ -86,9 +87,10 @@ struct CardContent {
 
 extension AppIconCache {
     /// `isComplete` is false when an icon is missing or is only an old one at another scale.
-    fileprivate func load(_ pids: some Collection<ProcessID>, scale: CGFloat, framed: Bool) -> (icons: [AppIcon], isComplete: Bool) {
-        let icons = pids.compactMap { icon(for: $0, scale: scale, framed: framed) }
-        return (icons, icons.count == pids.count && icons.allSatisfy { $0.scale == scale })
+    fileprivate func load(_ pids: some Collection<ProcessID>, scale: CGFloat,
+                          framed: Bool) -> (icons: [(pid: ProcessID, icon: AppIcon)], isComplete: Bool) {
+        let icons = pids.compactMap { pid in icon(for: pid, scale: scale, framed: framed).map { (pid: pid, icon: $0) } }
+        return (icons, icons.count == pids.count && icons.allSatisfy { $0.icon.scale == scale })
     }
 }
 

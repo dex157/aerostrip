@@ -35,4 +35,50 @@ struct AeroSpaceModelTests {
         #expect(accordionPadding(inConfig: "[gaps]\naccordion-padding = 7") == 30)
         #expect(accordionPadding(inConfig: "") == 30)
     }
+
+    @Test func rulesForAppsComeFromTheConfig() {
+        let rules = windowRules(inConfig: """
+            run = 'move-node-to-workspace X'
+            [[on-window-detected]]
+            if.app-id = 'mail' # not "work"
+            run = 'move-node-to-workspace V'
+
+            [[on-window-detected]]
+                check-further-callbacks = true
+                run = [
+                    "layout floating", # first
+                    "move-node-to-workspace --focus-follows-window 2",
+                ]
+                [on-window-detected.if]
+                app-name-regex-substring = "^code\\\\b"
+
+            [[on-window-detected]]
+            if.app-id = 'mail'
+            if.window-title-regex-substring = 'draft'
+            run = 'move-node-to-workspace D'
+
+            [[on-window-detected]]
+            if.app-id = 'player'
+            run = 'layout floating'
+
+            [mode.main.binding]
+            alt-a = 'move-node-to-workspace A'
+            """)
+        #expect(rules == [
+            WindowRule(appID: "mail", workspace: "V"),
+            WindowRule(appName: #"^code\b"#, workspace: "2", continues: true),
+            WindowRule(appID: "player")
+        ])
+    }
+
+    @Test func theFirstRuleThatMatchesDecidesUnlessItContinues() {
+        let window = AeroWindow(id: 1, workspace: "A", layout: .tiles(.horizontal), pid: 1, appID: "code", appName: "Code Studio")
+        let floats = WindowRule(appID: "code"), byID = WindowRule(appID: "code", workspace: "B")
+        let byName = WindowRule(appName: "studio$", workspace: "C")
+        #expect([WindowRule(appID: "mail", workspace: "V"), byName, byID].workspace(for: window) == "C")
+        #expect([floats, byID].workspace(for: window) == nil)
+        #expect([WindowRule(appID: "code", workspace: "B", continues: true), byName].workspace(for: window) == "C")
+        #expect([WindowRule(appID: "code", workspace: "B", continues: true), floats].workspace(for: window) == "B")
+        #expect([WindowRule]().workspace(for: window) == nil)
+    }
 }

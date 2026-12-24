@@ -2,7 +2,7 @@ import AppKit
 import StripCore
 
 extension StripDrawing {
-    mutating func addIcons(_ card: Card, layers: SlotLayers) {
+    mutating func addIcons(_ card: Card, layers: inout SlotLayers) {
         for (content, row) in zip(card.content.rows, card.motion.rows) {
             guard let row else { continue }
             for (index, (icon, motion)) in zip(content.icons, row.icons).enumerated() {
@@ -16,6 +16,7 @@ extension StripDrawing {
                 layer.shadowRadius = 3 * row.scale
                 layer.shadowOffset = CGSize(width: 0, height: -row.scale)
                 layers.icons.addSublayer(layer)
+                layers.apps.append((icon.pid, layer))
                 play(motion.center, on: layer)
                 if let badge = icon.badge, let motion = motion.badge {
                     addBadge(badge, motion, scale: row.badgeScale, card, layers: layers)

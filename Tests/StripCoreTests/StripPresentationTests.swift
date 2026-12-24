@@ -130,6 +130,31 @@ struct StripPresentationTests {
         }
     }
 
+    @Test(arguments: [StripEdge.left, .right], [StripAlignment.center, .top, .bottom])
+    func newCardIsAboveOrBelowTheCards(edge: StripEdge, alignment: StripAlignment) throws {
+        let panel = StripPanelGeometry(visibleAX: Strip.screen, coordinates: ScreenCoordinateSpace(primaryHeight: Strip.screen.height),
+                                       edge: edge, metrics: StripMetrics(alignment: alignment))
+        func layout(_ count: Int) -> StripLayout {
+            let stages = (0..<count).map { StripRenderStage(key: "\($0)", windows: [StripRenderWindow(id: 1, pid: 1, frameAX: Strip.screen)]) }
+            return StripPresentation.empty.update(to: stages, in: panel, dropInKey: nil, origins: nil, physics: .balanced).layout
+        }
+        let cards = layout(3), band = cards.clickCaptureRect, inner = cards.slots.map { edge == .left ? $0.hitRect.maxX : -$0.hitRect.minX }.max()!
+        // The inner side of the widest card. The new one can be narrower.
+        let x = abs(inner) + (edge == .left ? -1 : 1)
+        func newCard(_ y: CGFloat) -> StripQuad? { cards.newCard(at: CGPoint(x: x, y: y), in: panel) }
+        let above = newCard(Strip.screen.height - 1), below = newCard(1)
+        // There is no room between a column and the end of the screen it is pinned to.
+        #expect((above == nil) == (alignment == .top))
+        #expect((below == nil) == (alignment == .bottom))
+        if let above { #expect((edge == .left ? above.bottomLeft : above.bottomRight).y > band.maxY) }
+        if let below { #expect((edge == .left ? below.topLeft : below.topRight).y < band.minY) }
+        #expect(newCard(band.midY) == nil)
+        // Beside the column.
+        let outside = edge == .left ? panel.frameAppKit.width + 1 : -1
+        #expect(cards.newCard(at: CGPoint(x: outside, y: Strip.screen.height - 1), in: panel) == nil)
+        #expect(layout(0).newCard(at: CGPoint(x: x, y: 10), in: panel) != nil)
+    }
+
     @Test func pressIsAClickUntilThePointerMovesAway() throws {
         var strip = Strip()
         let layout = strip.show(["A"]).layout
@@ -142,5 +167,36 @@ struct StripPresentationTests {
         press.drag(to: CGPoint(x: 7, y: 0))
         press.drag(to: .zero)
         #expect(press.clickedKey == nil)
+    }
+
+    @Test func aPressThatMovesAwayCarriesItsWindow() {
+        var press = StripPress(on: "A", window: 3, pointer: .zero)
+        #expect(press.carriedWindow == nil)
+        press.drag(to: CGPoint(x: 0, y: 7))
+        press.drag(to: .zero)
+        #expect(press.carriedWindow == 3 && press.clickedKey == nil)
+    }
+
+    @Test(arguments: [StripEdge.left, .right])
+    func windowsAreFoundThroughThePerspectiveOfTheCard(edge: StripEdge) throws {
+        let panel = StripPanelGeometry(visibleAX: Strip.screen, coordinates: ScreenCoordinateSpace(primaryHeight: Strip.screen.height),
+                                       edge: edge, metrics: StripMetrics())
+        // One on the left, and an accordion of two on the right.
+        let frames = [CGRect(x: 0, y: 0, width: 700, height: 900), CGRect(x: 720, y: 0, width: 700, height: 860),
+                      CGRect(x: 720, y: 40, width: 700, height: 860)]
+        let windows = frames.enumerated().map { StripRenderWindow(id: WindowID($0), pid: 1, frameAX: $1) }
+        let layout = StripPresentation.empty.update(to: [StripRenderStage(key: "A", windows: windows)], in: panel, dropInKey: nil,
+                                                    origins: nil, physics: .balanced).layout
+        let slot = try #require(layout.slots.first), scale = slot.geometry.itemSize.width / 1420
+        func window(atX x: CGFloat, y: CGFloat) -> WindowID? {
+            slot.window(at: slot.geometry.homography.apply(CGPoint(x: x * scale, y: slot.geometry.itemSize.height - y * scale)))?.id
+        }
+        #expect(window(atX: 10, y: 10) == 0 && window(atX: 690, y: 890) == 0)
+        #expect(window(atX: 730, y: 20) == 1)
+        #expect(window(atX: 730, y: 60) == 2 && window(atX: 1410, y: 890) == 2)
+        // The gap.
+        #expect(window(atX: 710, y: 450) == 2)
+        #expect(layout.columnContains(CGPoint(x: slot.hitRect.midX, y: 1)))
+        #expect(!layout.columnContains(CGPoint(x: edge == .left ? slot.hitRect.maxX + 20 : slot.hitRect.minX - 20, y: slot.centerY)))
     }
 }

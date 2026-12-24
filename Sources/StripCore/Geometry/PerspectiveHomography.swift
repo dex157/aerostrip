@@ -40,6 +40,12 @@ package struct PerspectiveHomography: Equatable, Sendable {
     /// The X in the rectangle that projects to `x`. The sides of a card are vertical, so it does not depend on Y.
     func planeX(at x: CGFloat) -> CGFloat { width * (x - c) / (a - x * g) }
 
+    /// The point of the rectangle's plane that projects to `p`.
+    func planePoint(at p: CGPoint) -> CGPoint {
+        let x = planeX(at: p.x), u = x / width
+        return CGPoint(x: x, y: height * (p.y * (g * u + 1) - d * u - f) / (e - h * p.y))
+    }
+
     /// Bounding rectangle of the projected `rect`.
     func bounds(of rect: CGRect) -> CGRect {
         let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),

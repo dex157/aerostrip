@@ -65,6 +65,7 @@ struct ThumbnailLayer {
         windowScale = window.itemRect.width / max(1, window.frameAX.width)
         layer = makeContentLayer(window, contentsScale: contentsScale)
         layer.contentsGravity = .resize
+        layer.contentsRect = Self.shownPart(of: window.windowSize, in: window.frameAX.size)
         // Store the full-resolution snapshot in its layer and scale it at render time. The strip scales it down
         // by about ten times, then applies slot perspective. Linear filtering alone makes fine details shimmer
         // at that scale, so use mipmaps. The bias softens small text while keeping titles readable.
@@ -72,6 +73,14 @@ struct ThumbnailLayer {
         layer.minificationFilterBias = 0.4
         layer.borderWidth = 0.5
         layer.borderColor = NSColor(white: 1, alpha: 0.15).cgColor
+    }
+
+    /// The part of a snapshot to show, in the unit square, Y up. A window that will be resized to `frame` shows its top left
+    /// corner, because the whole snapshot would be distorted.
+    static func shownPart(of window: CGSize, in frame: CGSize) -> CGRect {
+        guard window.width > 0, window.height > 0 else { return CGRect(x: 0, y: 0, width: 1, height: 1) }
+        let width = frame.width / window.width, height = frame.height / window.height, enlarged = max(1, width, height)
+        return CGRect(x: 0, y: 1 - height / enlarged, width: width / enlarged, height: height / enlarged)
     }
 
     func show(_ image: CGImage?) {

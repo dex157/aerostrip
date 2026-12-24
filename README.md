@@ -11,6 +11,7 @@ AeroSpace hides the workspaces you are not in. AeroStrip keeps them in sight at 
 - One card for every non-empty workspace except the current one, most recent first. The letter on a card is the name of
   its workspace, and its windows are arranged as they are on the screen.
 - Click a card to switch to its workspace.
+- Drag a window onto a card to move it to that workspace, or drag one out of a card to bring it to you.
 - Cards show app icons, live window previews or blank windows.
 - Dock badges on the icons, if you turn them on, show where something new has arrived.
 - The strip hides in macOS full screen.
@@ -35,6 +36,35 @@ before the cards settle, they go on from where they are. With `physics.enabled =
 <p align="center"><img src="docs/demo/damping.gif" width="700" alt="A card drops into three strips with damping 0, 0.5 and 1: the lower the damping, the more the cards bounce"></p>
 
 AeroStrip follows the Reduce Motion setting of macOS.
+
+### Moving windows
+
+Drag a window to the strip to move it to another workspace, or drag it out of a card to bring it back.
+
+<p align="center"><img src="docs/demo/carry.gif" width="800" alt="A window is dragged onto a card and back out of it, then below the cards, where it gets a card of its own, and back"></p>
+
+Take a window by its title bar, or right on its card. If other windows cover it there, drag the icon of its app. An outline
+shows where the window will go when you let go:
+
+| Let go | The window goes to |
+| --- | --- |
+| over a card | the workspace of that card |
+| above or below the cards | the workspace of its app, or a new one |
+| over the screen | the current workspace, if you took the window from a card |
+| over its own card or between two cards | nowhere, it stays where it was |
+
+**The workspace of its app** is the one from `move-node-to-workspace` in the `on-window-detected` rules of your AeroSpace
+config. Only rules that look at nothing but `app-id` and `app-name-regex-substring` count. Without such a rule, or if the
+window is there already, it gets **a new one**: the first workspace without windows that one of your AeroSpace keys leads to
+with `workspace NAME`, or a free number if there is none. A dashed card shows its name.
+
+**Previews.** AeroSpace resizes the windows of a hidden workspace only when you go there. With `strip.cards = "snapshots"` and
+the Accessibility [permission](#permissions), AeroStrip gives them their new sizes as soon as a window comes or leaves, so that
+the previews on the card are real. Without the permission the previews are cropped until you go there. AeroStrip does not ask
+for it for this.
+
+macOS can offer to tile a window that you drag to the edge of the screen. If that gets in the way, turn it off in System
+Settings → Desktop & Dock → Windows.
 
 ## Requirements
 
@@ -141,12 +171,13 @@ size, and fewer of them fit.
 
 ## Permissions
 
-AeroStrip works without any permission. Two features need one:
+AeroStrip works without any permission. Some features need one:
 
 - **Screen Recording**, for window previews. macOS asks for it when you set `strip.cards = "snapshots"`.
   Restart AeroStrip after you allow it. macOS shows its recording indicator while previews update. Previews stay in memory
   and never leave your Mac.
-- **Accessibility**, for Dock badges on app icons. AeroStrip asks for it when you set `badges.enabled = true`, and again
+- **Accessibility**, for Dock badges on app icons. If AeroStrip has it, it also resizes the hidden windows of a workspace
+  that a window [came to or left](#moving-windows). AeroStrip asks for it when you set `badges.enabled = true`, and again
   at every launch until you give it in System Settings → Privacy & Security. The name of the section depends on the
   version of macOS:
 
@@ -160,8 +191,9 @@ AeroStrip works without any permission. Two features need one:
   `/Applications/AeroStrip.app`.
 
   On macOS 27.3 or later, click **+**, choose AeroStrip and then **Override System Protections**. macOS warns that
-  AeroStrip will control your entire Mac. AeroStrip uses this access only to read the badges in the Dock, but macOS has no
-  narrower one that works: with **Choose Apps** you can choose the Dock, and macOS still refuses to show its badges.
+  AeroStrip will control your entire Mac. AeroStrip uses this access only to read the badges in the Dock and to resize hidden
+  windows for their previews, but macOS has no narrower one that works for the badges: with **Choose Apps** you can choose
+  the Dock, and macOS still refuses to show its badges.
 
 ### No badges on the icons
 

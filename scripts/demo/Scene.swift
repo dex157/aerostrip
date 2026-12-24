@@ -78,7 +78,7 @@ final class Canvas {
 struct DemoWorkspace {
     let key: String
     /// The windows and their places in the unit square, Y down, the topmost last.
-    let windows: [(app: DemoApp, place: CGRect)]
+    var windows: [(app: DemoApp, place: CGRect)]
 
     static let all: [DemoWorkspace] = [
         DemoWorkspace(
@@ -124,9 +124,13 @@ final class DemoScreen {
     private let strip = CALayer()
     private let windows = CALayer()
     private var drawn = DrawnStrip()
+    private var workspaces = DemoWorkspace.all
     private var current: String
     private var recent: [String]
-    private let images: [WindowID: CGImage]
+    private var images: [WindowID: CGImage] = [:]
+    private let newCard = NewCardLayer()
+    /// The window that follows the pointer: itself, or its picture when it comes from a card.
+    private var carried: CALayer?
 
     init(
         on canvas: Canvas, frame: CGRect, config: AeroStripConfig, keys: String = "BCMTP", badges: [DemoApp: String] = [:],
@@ -150,10 +154,6 @@ final class DemoScreen {
                 uniqueKeysWithValues: DemoApp.allCases.map {
                     ($0.rawValue, $0.icon(scale: imageScale, framed: config.cards == .icons))
                 }))
-        images = Dictionary(
-            uniqueKeysWithValues: DemoWorkspace.all.flatMap { workspace in
-                Self.stage(workspace).windows.map { ($0.id, windowImage(DemoApp(rawValue: $0.pid)!, size: $0.frameAX.size)) }
-            })
         layer.frame = frame
         layer.cornerRadius = 12
         layer.masksToBounds = true
@@ -168,9 +168,16 @@ final class DemoScreen {
         strip.frame = panel.frameAppKit
         windows.frame = screen
         layer.sublayers = [wallpaper, menuBar, strip, windows]
+        drawImages(of: workspaces)
         canvas.update {
             canvas.content.addSublayer(layer)
             draw(dropIn: nil)
+        }
+    }
+
+    private func drawImages(of workspaces: [DemoWorkspace]) {
+        for window in workspaces.flatMap({ Self.stage($0).windows }) {
+            images[window.id] = windowImage(DemoApp(rawValue: window.pid)!, size: window.frameAX.size)
         }
     }
 
@@ -188,25 +195,94 @@ final class DemoScreen {
         return CGPoint(x: layer.frame.minX + strip.frame.minX + card.midX, y: layer.frame.minY + strip.frame.minY + card.midY)
     }
 
+    /// The middle of the visible part of a window on its card, in the coordinates of the canvas.
+    func center(of app: DemoApp, on key: String) -> CGPoint {
+        let slot = drawn.layout.slots.first { $0.key == key }!, area = slot.hitRect
+        let points = stride(from: area.minX, to: min(area.maxX, strip.bounds.maxX), by: 4).flatMap { x in
+            stride(from: area.minY, to: area.maxY, by: 4).map { CGPoint(x: x, y: $0) }
+        }.filter { slot.window(at: $0)?.pid == app.rawValue }
+        let sum = points.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }, count = CGFloat(points.count)
+        return CGPoint(x: layer.frame.minX + strip.frame.minX + sum.x / count, y: layer.frame.minY + strip.frame.minY + sum.y / count)
+    }
+
+    /// The title bar of a window of the current workspace, in the coordinates of the canvas.
+    func titleBar(of app: DemoApp) -> CGPoint {
+        let frame = windows.sublayers!.first { $0.name == "\(app)" }!.frame
+        return CGPoint(x: layer.frame.minX + frame.minX + frame.width * 0.35, y: layer.frame.minY + frame.maxY - 22)
+    }
+
+    /// Carries a window by itself or from its card, as `StripView` and AeroSpace do. The points are in the coordinates of the
+    /// canvas. `newKey` is the workspace that gets a new card.
+    func carry(_ app: DemoApp, from start: CGPoint, to point: CGPoint, newKey: String) {
+        canvas.update {
+            strip.zPosition = 1
+            if carried == nil {
+                if let window = windows.sublayers?.first(where: { $0.name == "\(app)" }) {
+                    window.zPosition = 1
+                    carried = window
+                } else {
+                    let window = drawn.layout.slots.flatMap(\.windows).first { $0.pid == app.rawValue }!
+                    let picture = makeCarriedWindowPicture(window, snapshot: drawn.thumbnails[window.id]?.layer)
+                    picture.zPosition = 2
+                    picture.position = point
+                    layer.addSublayer(picture)
+                    carried = picture
+                }
+            }
+            if carried?.superlayer === windows {
+                carried?.setAffineTransform(CGAffineTransform(translationX: point.x - start.x, y: point.y - start.y))
+            } else {
+                carried?.position = CGPoint(x: point.x - layer.frame.minX, y: point.y - layer.frame.minY)
+            }
+            let target = CGPoint(x: point.x - layer.frame.minX - strip.frame.minX, y: point.y - layer.frame.minY - strip.frame.minY)
+            let key = drawn.layout.slot(at: target)?.key
+            for (slot, layers) in drawn.slots { layers.mark(slot == key) }
+            if key == nil, let quad = drawn.layout.newCard(at: target, in: panel) {
+                newCard.show(quad, key: newKey, in: panel, scale: scale)
+            } else {
+                newCard.hide()
+            }
+        }
+    }
+
+    /// Lets the carried window go. The windows of both workspaces share the space equally.
+    func move(_ app: DemoApp, to key: String) {
+        if !workspaces.contains(where: { $0.key == key }) { workspaces.append(DemoWorkspace(key: key, windows: [])) }
+        for index in workspaces.indices where workspaces[index].key == key || workspaces[index].windows.contains(where: { $0.app == app }) {
+            let apps = workspaces[index].windows.map(\.app).filter { $0 != app } + (workspaces[index].key == key ? [app] : [])
+            let width = 1 / CGFloat(max(1, apps.count))
+            workspaces[index].windows = apps.enumerated().map { ($1, CGRect(x: CGFloat($0) * width, y: 0, width: width, height: 1)) }
+            drawImages(of: [workspaces[index]])
+        }
+        workspaces.removeAll { $0.windows.isEmpty }
+        recent = recent.filter { key in workspaces.contains { $0.key == key } }
+        if key != current, !recent.contains(key) { recent.append(key) }
+        canvas.update {
+            if carried?.superlayer === layer { carried?.removeFromSuperlayer() }
+            carried = nil
+            strip.zPosition = 0
+            newCard.hide()
+            draw(dropIn: nil)
+        }
+    }
+
     private static func stage(_ workspace: DemoWorkspace) -> StripRenderStage {
-        let index = DemoWorkspace.all.firstIndex { $0.key == workspace.key }!
-        return StripRenderStage(
+        StripRenderStage(
             key: workspace.key,
-            windows: workspace.windows.enumerated().map { number, window in
+            windows: workspace.windows.map { window in
                 let frame = CGRect(
                     x: window.place.minX * desktop.width, y: window.place.minY * desktop.height,
                     width: window.place.width * desktop.width, height: window.place.height * desktop.height)
                 return StripRenderWindow(
-                    id: WindowID(10 * index + number + 1), pid: window.app.rawValue,
-                    frameAX: frame.insetBy(dx: gap / 2, dy: gap / 2))
+                    id: WindowID(window.app.rawValue), pid: window.app.rawValue, frameAX: frame.insetBy(dx: gap / 2, dy: gap / 2))
             })
     }
 
-    private static func stage(_ key: String) -> StripRenderStage { stage(DemoWorkspace.all.first { $0.key == key }!) }
+    private func stage(_ key: String) -> StripRenderStage { Self.stage(workspaces.first { $0.key == key }!) }
 
     /// Does what `StripView` does.
     private func draw(dropIn: String?) {
-        let stages = recent.map { Self.stage($0) }
+        let stages = recent.map(stage)
         let request = UUID()
         for window in snapshots.begin(request, stages: stages, periodic: true) {
             _ = snapshots.publish(
@@ -220,7 +296,7 @@ final class DemoScreen {
             update, in: panel, style: style, scale: scale, previous: drawn, now: canvas.now, icons: icons,
             snapshots: snapshots)
         drawing.drawCards()
-        strip.sublayers = drawing.cardLayers
+        strip.sublayers = drawing.cardLayers + [newCard.layer]
         _ = drawing.startAnimations(at: canvas.now)
         drawn = drawing.drawn
         if showsWindows { drawWindows() }
@@ -228,9 +304,10 @@ final class DemoScreen {
 
     private func drawWindows() {
         let left = config.edge == .left ? layer.bounds.width - Self.desktop.width - 8 : 8
-        windows.sublayers = Self.stage(current).windows.map { window in
+        windows.sublayers = stage(current).windows.map { window in
             let frame = window.frameAX.offsetBy(dx: left, dy: Self.menuBarHeight + 8)
             let shadow = CALayer()
+            shadow.name = "\(DemoApp(rawValue: window.pid)!)"
             shadow.frame = CGRect(x: frame.minX, y: layer.bounds.height - frame.maxY, width: frame.width, height: frame.height)
             shadow.shadowOpacity = 0.35
             shadow.shadowRadius = 10

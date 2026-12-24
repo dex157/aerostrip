@@ -37,6 +37,8 @@ struct SlotLayers {
     let item = CALayer()
     let letterGroup = CALayer()
     let icons = CALayer()
+    /// The icon of each app in `icons`, front to back.
+    var apps: [(pid: ProcessID, icon: CALayer)] = []
     /// Carries the card's projection during a shift.
     var projection: CALayer?
     var letter: CALayer?
@@ -55,6 +57,18 @@ struct SlotLayers {
     }
 
     var decorations: [CALayer] { [letterGroup, icons] }
+
+    /// The app whose icon is at the panel point when the card is at rest.
+    func app(at point: CGPoint) -> ProcessID? {
+        apps.first { $0.icon.convert($0.icon.bounds, to: foreground).contains(point) }?.pid
+    }
+
+    /// Outlines the card that takes the carried window. A border is drawn over the windows of the card.
+    func mark(_ isTarget: Bool) {
+        item.borderWidth = isTarget ? 3 : 0
+        item.borderColor = isTarget ? NSColor.controlAccentColor.cgColor : nil
+        item.cornerRadius = isTarget ? ThumbnailLayer.cornerRadius : 0
+    }
 }
 
 /// How a card appears in the strip. The layers are new after every pass, so a redraw continues the fade from its start.
@@ -76,6 +90,13 @@ struct CardFade {
 extension DrawnStrip {
     func motionOrigins(at now: CFTimeInterval) -> [String: StripMotionOrigin] {
         motion.origins(displayed: slots.mapValues(\.displayed), at: now)
+    }
+
+    /// The window to carry from a press on a card: the front one of the app when the press is on its icon, or else the one
+    /// under the panel point.
+    func window(at point: CGPoint, on slot: StripSlotLayout) -> StripWindowLayout? {
+        let app = slots[slot.key]?.app(at: point)
+        return slot.windows.last { $0.pid == app } ?? slot.window(at: point)
     }
 
     /// The card displayed under the panel point now.

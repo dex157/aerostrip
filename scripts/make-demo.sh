@@ -15,5 +15,5 @@ find Sources/AeroStrip scripts/demo -name '*.swift' ! -name AeroStripApp.swift -
     -package-name aerostrip -module-name AeroStrip -I "$build" -L "$build" -lStripCore -o "$build/make-demo"
 
 pictures=("$@")
-[[ $# -gt 0 ]] || pictures=(demo.gif align.gif damping.gif cards.png edge.png perspective.png shrink.png)
+[[ $# -gt 0 ]] || pictures=(demo.gif carry.gif align.gif damping.gif cards.png edge.png perspective.png shrink.png)
 printf '%s\n' "${pictures[@]}" | xargs -P 4 -n 1 "$build/make-demo" docs/demo

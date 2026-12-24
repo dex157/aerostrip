@@ -53,11 +53,3 @@ final class DockBadgeMonitor {
         return !AXValueGetValue(axValue, .axError, &error) || (error != .noValue && error != .attributeUnsupported)
     }
 }
-
-private extension AXUIElement {
-    func value(_ attribute: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(self, attribute as CFString, &value) == .success else { return nil }
-        return value
-    }
-}

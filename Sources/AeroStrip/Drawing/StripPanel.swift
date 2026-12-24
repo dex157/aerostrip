@@ -1,5 +1,10 @@
 import AppKit
 
+extension NSWindow.Level {
+    /// Below every app window.
+    static let strip = NSWindow.Level(rawValue: -1)
+}
+
 /// Borderless, non-activating, transparent panel on every Space except full-screen ones, below every app window.
 func makeStripPanel(contentView: NSView) -> NSPanel {
     let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -8,7 +13,7 @@ func makeStripPanel(contentView: NSView) -> NSPanel {
     panel.isOpaque = false
     panel.backgroundColor = .clear
     panel.hasShadow = false
-    panel.level = NSWindow.Level(rawValue: -1)
+    panel.level = .strip
     panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .transient, .ignoresCycle]
     // `ignoresMouseEvents` keeps its default, which lets WindowServer pass clicks on fully transparent pixels
     // through to the desktop, so the column above and below the cards keeps its desktop icons and widgets.

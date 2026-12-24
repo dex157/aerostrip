@@ -21,6 +21,8 @@ struct StripState {
         case refresh(after: TimeInterval)
         /// Call `placeStrip` after a delay.
         case placeStrip(after: TimeInterval)
+        /// Give hidden windows the size they will have.
+        case resize([WindowResize])
         /// Ask AeroSpace where it is if this predicted switch has not been reported by then.
         case checkPrediction(Prediction, after: TimeInterval)
     }
@@ -36,6 +38,8 @@ struct StripState {
 
     /// Bindings by mode, to tell from a key press where AeroSpace is about to switch.
     private(set) var bindings: [String: [String: String]] = [:]
+    /// Where AeroSpace puts the windows of some apps when they open.
+    private var rules: [WindowRule] = []
     private(set) var layout: WorkspaceLayout
     private(set) var current: String?
     /// The strip's display shows a macOS full-screen Space: the strip is hidden and capture is paused.
@@ -46,6 +50,8 @@ struct StripState {
     /// The last window list, used at once when switching workspaces.
     private var windows: [AeroWindow] = []
     private var reading = Reading.idle
+    /// The sizes hidden windows were asked to take. An app can refuse, so it is asked once.
+    private var requestedSizes: [WindowID: CGSize] = [:]
     /// The timer has ticked since the last successful read.
     private var periodicCaptureDue = false
 
@@ -63,14 +69,45 @@ struct StripState {
         return Array(stages.prefix(capacity))
     }
 
+    /// The workspace for a window that is let go beside the cards: the one where AeroSpace opens the windows of its app, or a
+    /// free one if there is none or the window is there already.
+    func workspaceBesideCards(for id: WindowID) -> String {
+        let window = windows.first { $0.id == id }
+        return window.flatMap(rules.workspace).flatMap { $0 == window?.workspace ? nil : $0 } ?? freeWorkspace
+    }
+
+    /// A workspace without windows that a key leads to, so that the user can get there, or else the first free number.
+    private var freeWorkspace: String {
+        let used = Set(windows.map(\.workspace)).union([current].compactMap { $0 })
+        let reachable = Set(bindings.values.flatMap(\.values).compactMap(Self.workspace)).subtracting(used)
+        return reachable.min { $0.compare($1, options: .numeric) == .orderedAscending }
+            ?? (1...).lazy.map(String.init).first { !used.contains($0) }!
+    }
+
+    /// Whether AeroSpace can move the window. It does not manage dialogs and panels, for example.
+    func manages(_ window: WindowID) -> Bool { windows.contains { $0.id == window } }
+
+    /// The workspace that a carried window goes to when it is let go, or nil when it stays where it is. Only a window from a
+    /// card goes to the current workspace: any other is on the desktop already.
+    func destination(of window: WindowID, at target: CarryTarget?, fromCard: Bool) -> String? {
+        guard let own = windows.first(where: { $0.id == window })?.workspace else { return nil }
+        let workspace: String? = switch target {
+        case let .card(key), let .newCard(key, _): key
+        case .desktop: fromCard ? current : nil
+        case nil: nil
+        }
+        return workspace == own ? nil : workspace
+    }
+
     // MARK: Transitions
 
     mutating func start(at workspace: String?) { current = workspace }
 
-    /// Takes what AeroSpace's config says. Without bindings, which it cannot always report, the known ones stay.
-    mutating func configure(bindings: [String: [String: String]] = [:], accordionPadding: CGFloat) {
+    /// Takes the text of AeroSpace's config. Without bindings, which it cannot always report, the known ones stay.
+    mutating func configure(bindings: [String: [String: String]] = [:], config: String) {
         if !bindings.isEmpty { self.bindings = bindings }
-        layout.accordionPadding = accordionPadding
+        layout.accordionPadding = accordionPadding(inConfig: config)
+        rules = windowRules(inConfig: config)
     }
 
     /// Something changed: the windows have to be read anew. One read at a time: requests made during a read collapse
@@ -97,6 +134,11 @@ struct StripState {
 
     private mutating func update(_ windows: [AeroWindow], entries: [DesktopWindowEntry], display: CGRect?, screens: [CGRect]) -> [Effect] {
         let wasFullScreen = fullScreen
+        // AeroSpace will focus a moved window when its new workspace is shown. No event tells that.
+        let before = Dictionary(self.windows.map { ($0.id, $0.workspace) }, uniquingKeysWith: { first, _ in first })
+        for window in windows where window.workspace != current && before[window.id].map({ $0 != window.workspace }) == true {
+            layout.focused[window.workspace] = window.id
+        }
         self.windows = windows
         layout.record(windows, entries: entries, current: current, screens: screens)
         fullScreen = display.map { showsNativeFullScreen(on: $0, windows: windows, entries: entries) } ?? false
@@ -146,6 +188,15 @@ struct StripState {
         }
     }
 
+    /// Makes the snapshots on the cards real when windows were moved to hidden workspaces.
+    mutating func resizeWindows(on stages: [StripRenderStage]) -> [Effect] {
+        let byWorkspace = Dictionary(grouping: windows, by: \.workspace)
+        let wanted = stages.flatMap { layout.resizes(byWorkspace[$0.key] ?? [], card: $0.windows) }
+        let new = wanted.filter { requestedSizes[$0.id] != $0.size }
+        requestedSizes = Dictionary(wanted.map { ($0.id, $0.size) }, uniquingKeysWith: { first, _ in first })
+        return new.isEmpty ? [] : [.resize(new)]
+    }
+
     /// A key press can be wrong, for example when another app took the key: fall back to what AeroSpace reports.
     /// `checked` is the prediction the report was requested for; a newer one stays.
     mutating func expire(_ checked: Prediction, focused: String?) -> [Effect] {
@@ -174,6 +225,11 @@ struct StripState {
     private func target(mode: String?, binding: String?) -> String? {
         guard let mode, let binding, let command = bindings[mode]?[binding]?.trimmingCharacters(in: .whitespaces) else { return nil }
         if command == "workspace-back-and-forth" { return recent.first }
+        return Self.workspace(shownBy: command)
+    }
+
+    /// The name in a `workspace NAME` command.
+    private static func workspace(shownBy command: String) -> String? {
         let parts = command.split(separator: " ")
         guard parts.count == 2, parts[0] == "workspace", !parts[1].hasPrefix("-") else { return nil }
         return String(parts[1])

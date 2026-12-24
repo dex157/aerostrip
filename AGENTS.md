@@ -1,7 +1,8 @@
 # AeroStrip
 
 A macOS app that draws a strip of workspace cards on top of the AeroSpace window manager. AeroSpace manages the
-windows; AeroStrip only reads its state, draws the strip and asks it to switch workspace on a click.
+windows; AeroStrip reads its state, draws the strip and asks it to switch workspace on a click or to move a window that was
+carried to or from a card. The one thing it does to windows itself is `WindowResize`, for real previews.
 
 ## Commands
 
@@ -22,6 +23,7 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
 - `Sources/StripCore`: geometry, motion and the strip's layout. Pure logic: it imports only Foundation, CoreGraphics
   and simd. Never import AppKit here. Swift 6 language mode.
   - `Model`: what the strip shows. `StripPresentation.update(to:)` turns workspaces into the next layout and its motion.
+    `WindowCarry` tells a carried window from a resized one or a selection of text.
   - `Geometry`: card sizes, perspective and the panel's place on the screen.
   - `Decorations`: where the icons, badges and stage letters go on a card, at rest and while it moves.
   - `Motion`: `StripMotion` turns an update, the previous motion, what is displayed and the sizes of the images into a
@@ -36,7 +38,7 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   - `AeroSpace`: the `aerospace` CLI client, its event subscription, and window positions in hidden workspaces with
     their cache on disk, so they survive a restart.
   - `Config`: the settings, the table of their options, the TOML parser, the file and its watcher.
-  - `Desktop`: screens, the window list, full-screen detection and Dock badges.
+  - `Desktop`: screens, the window list, full-screen detection, Dock badges and the windows carried with the mouse.
   - `Capture`: ScreenCaptureKit snapshots and their cache.
   - `Drawing`: `StripView` owns the panel. `DrawnStrip.redraw` decides whether what is asked for is drawn now, waits for the
     cards to come to rest or is there already. One `StripDrawing` pass turns the previous `DrawnStrip` into the next one:
@@ -45,17 +47,6 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
     them apart, because their windows are different layers.
 - `Tests`: Swift Testing (`@Test`, `#expect`), one target per module.
 - `packaging`, `scripts`, `.github/workflows`: app bundle, cask template, CI and releases. See `docs/releasing.md`.
-
-## State
-
-- No global variables and no shared mutable state. Logic is a function from values to values; a decision about workspaces
-  or about when to read them belongs in `StripState`, a decision about geometry or motion in StripCore.
-- Where the cards and letters are displayed in the middle of a motion is read from the presentation layers and passed to
-  `StripMotion` as values. Do not derive it from the clock. Only what the layers cannot tell, the velocities and the
-  icon spacing, is sampled from the interrupted motion.
-- A class is for something with a lifetime: a panel, a timer, a process, a cache. It ends with its object, so prefer
-  dropping the object to a `stop()` that resets fields.
-- Pass the time, the screen and the settings in as parameters. Only the controller and the classes above read them.
 
 ## Rules that are easy to break
 
@@ -67,8 +58,9 @@ Run `swift test` before you call a change done. No third-party dependencies: kee
   visible, and never in a macOS full-screen Space.
 - "Full screen" means the native macOS one (`macos_native_fullscreen`). `aerospace fullscreen` is an ordinary layout.
 - The app must work without any permission. Screen Recording is requested only for snapshot cards;
-  Accessibility only when badges are enabled, and only to read them from the Dock. A new ad-hoc build loses both: check the
-  permission before you look for a bug in the badges. See "Permissions" in `README.md`.
+  Accessibility only when badges are enabled. It is used to read them from the Dock and, if it is there, to resize the
+  parked windows of a workspace that a window came to or left. The README and the alert promise nothing more. A new ad-hoc
+  build loses both: check the permission before you look for a bug in the badges. See "Permissions" in `README.md`.
 - Badges need control of the whole Mac since macOS 27.3. Access to the Dock alone has no effect, and `lsappinfo`, which
   needs no permission, does not know the badges of some apps, such as Messages.
 - Use public macOS APIs only.
@@ -81,14 +73,8 @@ A new option needs a property with its default in `AeroStripConfig`, an entry in
 
 ## Code style
 
-- Name things as `GLOSSARY.md` does.
-- `.swift-format` sets the formatting: 4 spaces, lines up to 140 characters. Format only the lines you change; do not
-  mix a repository-wide reformat with other work.
-- Comments and docs are in plain English. Comment on why, or on a constraint the code cannot show. Do not narrate the
-  code or its history.
-- Prefer small value types and free functions that a test can call without a screen.
-- Use `package` access for StripCore symbols that only the app or tests need.
-- Remove dead code together with the feature that used it.
+Read `CODESTYLE.md` before you write or review Swift here. In short: a functional core with a thin shell, no global or
+shared mutable state, and no protocols or mocks.
 
 ## Trying a change
 

@@ -12,8 +12,11 @@ package struct StripSlotGeometry: Equatable, Sendable {
     let centerConvergence: CGFloat
 
     init(index: Int, count: Int, groupSize: CGSize, panelSize: CGSize, onLeft: Bool, metrics: StripMetrics, sizing: StripSlotSizing) {
-        let scale = sizing.scale(at: index)
-        let centerY = Self.centerY(index: index, count: count, panelHeight: panelSize.height, metrics: metrics, sizing: sizing)
+        self.init(index: index, centerY: Self.centerY(index: index, count: count, panelHeight: panelSize.height, metrics: metrics, sizing: sizing),
+                  scale: sizing.scale(at: index), groupSize: groupSize, panelSize: panelSize, onLeft: onLeft, metrics: metrics)
+    }
+
+    init(index: Int, centerY: CGFloat, scale: CGFloat, groupSize: CGSize, panelSize: CGSize, onLeft: Bool, metrics: StripMetrics) {
         let maxWidth = metrics.planeWidth / metrics.planeFitFactor
         let maxHeight = min(maxWidth * 0.95, metrics.cardHeight)
         let w = max(groupSize.width, 1)

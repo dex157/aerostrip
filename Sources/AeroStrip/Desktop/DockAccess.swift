@@ -27,8 +27,8 @@ enum DockAccess {
         let alert = NSAlert()
         alert.messageText = "AeroStrip needs a permission to show Dock badges"
         alert.informativeText = """
-            macOS gives it only together with control of your entire Mac. AeroStrip uses it to read the badges in the Dock \
-            and for nothing else.
+            macOS gives it only together with control of your entire Mac. AeroStrip uses it to read the badges in the Dock, \
+            to resize hidden windows for their previews, and for nothing else.
 
             In System Settings, remove AeroStrip from the list if it is there. Then click +, choose AeroStrip and \
             “Override System Protections”.

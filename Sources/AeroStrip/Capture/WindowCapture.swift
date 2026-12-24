@@ -59,7 +59,7 @@ final class WindowCapture: @unchecked Sendable {
             for index in targets.indices {
                 guard !Task.isCancelled, CGPreflightScreenCaptureAccess() else { return }
                 let target = targets[(start + index) % targets.count]
-                let size = target.frameAX.size
+                let size = target.windowSize
                 guard self.snapshots.pending(target.id, for: request), let window = byID[target.id],
                       window.owningApplication?.processID == target.pid,
                       WindowSnapshot.matches(window.frame.size, size) else { continue }

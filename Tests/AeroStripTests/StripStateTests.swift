@@ -13,7 +13,7 @@ struct StripStateTests {
         var state = StripState()
         state.start(at: "A")
         state.configure(bindings: ["main": ["alt-b": "workspace B", "alt-tab": "workspace-back-and-forth",
-                                           "alt-m": "move-node-to-workspace B"]], accordionPadding: 30)
+                                           "alt-m": "move-node-to-workspace B"]], config: "")
         _ = observe(workspaces, in: &state)
         return state
     }
@@ -106,6 +106,101 @@ struct StripStateTests {
         #expect(staying == [.render()])
         let leaving = observe(["A"], in: &state)
         #expect(leaving == [.showStrip, .render()] && !state.fullScreen)
+    }
+
+    @Test func onlyWindowsKnownToAeroSpaceCanBeMoved() {
+        let state = makeState()
+        #expect(state.manages(2) && !state.manages(3))
+    }
+
+    @Test func aCarriedWindowGoesWhereItIsLetGo() throws {
+        // Windows 0, 1 and 2 are in A, B and C, and A is focused.
+        let state = makeState()
+        let panel = StripPanelGeometry(visibleAX: Self.screen, coordinates: ScreenCoordinateSpace(primaryHeight: 600), edge: .left,
+                                       metrics: StripMetrics())
+        let quad = try #require(StripLayout.empty.newCard(at: CGPoint(x: 50, y: 0), in: panel))
+        #expect(state.destination(of: 1, at: .card("C"), fromCard: true) == "C")
+        #expect(state.destination(of: 1, at: .newCard("D", quad), fromCard: true) == "D")
+        #expect(state.destination(of: 1, at: .desktop, fromCard: true) == "A")
+        // Back on its own card, between the cards, or unknown to AeroSpace.
+        #expect(state.destination(of: 1, at: .card("B"), fromCard: true) == nil)
+        #expect(state.destination(of: 1, at: nil, fromCard: true) == nil)
+        #expect(state.destination(of: 9, at: .card("B"), fromCard: true) == nil)
+        // A window that is carried by itself stays on the desktop.
+        #expect(state.destination(of: 0, at: .card("B"), fromCard: false) == "B")
+        #expect(state.destination(of: 0, at: .desktop, fromCard: false) == nil)
+    }
+
+    @Test func aNewCardIsForAnEmptyWorkspaceThatAKeyLeadsTo() {
+        var state = makeState(["A", "C"])
+        #expect(state.workspaceBesideCards(for: 0) == "B")
+        // Every workspace with a key has windows.
+        _ = observe(["A", "B", "1", "3"], in: &state)
+        #expect(state.workspaceBesideCards(for: 0) == "2")
+        state.configure(bindings: ["main": ["a": "workspace 10", "b": "workspace 9", "c": "move-node-to-workspace 4", "d": "workspace 3"]],
+                        config: "")
+        #expect(state.workspaceBesideCards(for: 0) == "9")
+    }
+
+    @Test func besideTheCardsAWindowGoesWhereAeroSpaceOpensIt() {
+        var state = StripState()
+        state.start(at: "A")
+        state.configure(config: """
+            [[on-window-detected]]
+            if.app-id = 'mail'
+            run = 'move-node-to-workspace V'
+            """)
+        let windows = [("A", "mail"), ("V", "mail"), ("A", "editor")].enumerated().map { id, window in
+            AeroWindow(id: UInt32(id), workspace: window.0, layout: .tiles(.horizontal), pid: 1, appID: window.1)
+        }
+        _ = state.observe(windows, entries: [], display: Self.screen, screens: [Self.screen])
+        #expect(state.workspaceBesideCards(for: 0) == "V")
+        // It is there already, or there is no rule.
+        #expect(state.workspaceBesideCards(for: 1) == "1")
+        #expect(state.workspaceBesideCards(for: 2) == "1")
+    }
+
+    @Test func aWindowMovedToAHiddenWorkspaceIsInFront() {
+        var state = StripState()
+        state.start(at: "A")
+        func read(_ workspaces: [WindowID: String]) -> [WindowID]? {
+            let windows = workspaces.sorted { $0.key < $1.key }.map {
+                AeroWindow(id: $0.key, workspace: $0.value, layout: .accordion(.vertical), pid: 1, rootLayout: .accordion(.vertical))
+            }
+            _ = state.observe(windows, entries: windows.map { DesktopWindowEntry(id: $0.id, boundsAX: Self.screen) },
+                              display: Self.screen, screens: [Self.screen])
+            return state.stages(in: Self.screen, capacity: 10).first { $0.key == "B" }?.windows.map(\.id)
+        }
+        _ = state.handle(.focusChanged(workspace: "B", window: 2), now: now)
+        #expect(read([1: "A", 2: "B", 3: "B"])?.last == 2)
+        #expect(read([1: "B", 2: "B", 3: "B"])?.last == 1)
+        // It stays there until something else is focused.
+        #expect(read([1: "B", 2: "B", 3: "B"])?.last == 1)
+    }
+
+    @Test func aHiddenWindowIsAskedForASizeOnce() {
+        let corner = Self.screen.offsetBy(dx: 799, dy: 599), tiles = AeroLayout.tiles(.horizontal)
+        let windows = [("A", 0), ("B", 1), ("B", 2)].map { AeroWindow(id: $1, workspace: $0, layout: tiles, pid: 1, rootLayout: tiles) }
+        var state = StripState()
+        func read(_ windows: [AeroWindow], current: String) {
+            state.start(at: current)
+            _ = state.observe(windows, entries: windows.map {
+                DesktopWindowEntry(id: $0.id, boundsAX: $0.workspace == current ? Self.screen : corner)
+            }, display: Self.screen, screens: [Self.screen])
+        }
+        func resized() -> [WindowID] {
+            state.resizeWindows(on: state.stages(in: Self.screen, capacity: 10)).flatMap { effect in
+                if case let .resize(windows) = effect { windows.map(\.id).sorted() } else { [WindowID]() }
+            }
+        }
+        read(Array(windows.prefix(2)), current: "B")
+        read(Array(windows.prefix(2)), current: "A")
+        #expect(resized().isEmpty)
+        read(windows, current: "A")
+        #expect(resized() == [1, 2])
+        // The apps refuse.
+        read(windows, current: "A")
+        #expect(resized().isEmpty)
     }
 
     // MARK: Refreshing
