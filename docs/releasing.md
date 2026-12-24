@@ -1,6 +1,6 @@
 # Releasing
 
-Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests, builds a universal app, signs it, publishes
+First describe the new version in `CHANGELOG.md` and push that to `main`. Pushing a tag such as `v0.1.0` runs `.github/workflows/release.yml`. It tests, builds a universal app, signs it, publishes
 a GitHub release with the zip, and updates the cask in `dex157/homebrew-tap`.
 
 ```bash
